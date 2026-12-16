@@ -1,0 +1,344 @@
+import { create } from 'zustand'
+import { ai, type AISource } from '../ai/adapter'
+import type { GameContext } from '../ai/context'
+import type { FinalVerdict } from '../ai/vcRules'
+import { CARDS, cardById } from './cards'
+import { applyEffect, derive, diffVisible, initialStats, isLost, tickMonths, termsFor } from './sim'
+import type {
+  Debrief,
+  DecisionLogEntry,
+  EndReason,
+  Founder,
+  FundingTerms,
+  MarketEvent,
+  Resources,
+  Stats,
+  VCAnswer,
+  VenueId,
+} from './types'
+
+export type Phase = 'title' | 'street' | 'venue' | 'vc' | 'ending' | 'debrief'
+
+export interface CardResult {
+  optionId: string
+  outcome: string
+  delta: Partial<Resources>
+  months: number
+}
+
+export interface WireItem {
+  id: number
+  event: MarketEvent
+  source: AISource
+}
+
+interface GameState {
+  phase: Phase
+  seed: number
+  founder: Founder | null
+  stats: Stats
+  startStats: Stats
+  month: number
+  cumNetBurn: number
+  log: DecisionLogEntry[]
+  seen: string[]
+  venue: VenueId | null
+  cardId: string | null
+  cardResult: CardResult | null
+  pendingEnd: EndReason | null
+  decisionsSinceEvent: number
+  usedEvents: string[]
+  wire: WireItem | null
+  hudPulse: { id: number; delta: Partial<Resources> }
+  pitchMod: number
+  vcVisits: number
+  vcAnswers: VCAnswer[]
+  vcHistory: { month: number; outcome: string; reaction: string }[]
+  endReason: EndReason | null
+  terms: FundingTerms | null
+  debrief: { data: Debrief; source: AISource } | null
+  transition: number // increments to trigger a fade
+
+  startRun: (f: Founder) => void
+  enterVenue: (v: VenueId) => void
+  choose: (optionId: string) => void
+  leaveVenue: () => void
+  startPitch: () => void
+  resolvePitch: (answers: VCAnswer[], verdict: FinalVerdict) => void
+  leaveVC: () => void
+  toDebrief: () => void
+  setDebrief: (d: { data: Debrief; source: AISource }) => void
+  dismissWire: () => void
+  playAgain: (sameFounder: boolean) => void
+  ctx: () => GameContext
+}
+
+const blank = derive({
+  runway: 0, cash: 0, users: 0, mrr: 0, product: 0, brand: 0, morale: 0, valuation: 0,
+  burn: 2, equity: 100, lastPricedPost: null, marketMod: 0,
+})
+
+let pulseId = 0
+let wireId = 0
+
+export const useGame = create<GameState>((set, get) => ({
+  phase: 'title',
+  seed: 1,
+  founder: null,
+  stats: blank,
+  startStats: blank,
+  month: 0,
+  cumNetBurn: 0,
+  log: [],
+  seen: [],
+  venue: null,
+  cardId: null,
+  cardResult: null,
+  pendingEnd: null,
+  decisionsSinceEvent: 0,
+  usedEvents: [],
+  wire: null,
+  hudPulse: { id: 0, delta: {} },
+  pitchMod: 0,
+  vcVisits: 0,
+  vcAnswers: [],
+  vcHistory: [],
+  endReason: null,
+  terms: null,
+  debrief: null,
+  transition: 0,
+
+  ctx: () => {
+    const s = get()
+    return {
+      seed: s.seed,
+      founder: s.founder!,
+      stats: s.stats,
+      startStats: s.startStats,
+      month: s.month,
+      log: s.log,
+      cumNetBurn: s.cumNetBurn,
+      vcHistory: s.vcHistory,
+      pitchMod: s.pitchMod,
+      endReason: s.endReason,
+      terms: s.terms,
+      vcAnswers: s.vcAnswers,
+      usedEvents: s.usedEvents,
+    }
+  },
+
+  startRun: (founder) => {
+    const stats = initialStats(founder)
+    set({
+      phase: 'street',
+      seed: (Math.random() * 1e9) | 0,
+      founder,
+      stats,
+      startStats: stats,
+      month: 1,
+      cumNetBurn: 0,
+      log: [],
+      seen: [],
+      venue: null,
+      cardId: null,
+      cardResult: null,
+      pendingEnd: null,
+      decisionsSinceEvent: 0,
+      usedEvents: [],
+      wire: null,
+      pitchMod: 0,
+      vcVisits: 0,
+      vcAnswers: [],
+      vcHistory: [],
+      endReason: null,
+      terms: null,
+      debrief: null,
+      transition: get().transition + 1,
+    })
+  },
+
+  enterVenue: (v) => {
+    const s = get()
+    if (s.phase !== 'street') return
+    const next = CARDS.find((c) => c.venue === v && !s.seen.includes(c.id))
+    if (v === 'vc' && !next) {
+      set({ phase: 'vc', venue: v, cardId: null, cardResult: null, vcAnswers: [], transition: s.transition + 1 })
+      return
+    }
+    set({ phase: 'venue', venue: v, cardId: next?.id ?? null, cardResult: null, transition: s.transition + 1 })
+  },
+
+  choose: (optionId) => {
+    const s = get()
+    if (!s.cardId || s.cardResult) return
+    const card = cardById(s.cardId)
+    const opt = card.options.find((o) => o.id === optionId)!
+    const months = opt.months ?? 1
+    const before = s.stats
+    const afterEffect = applyEffect(before, opt.effect)
+    const after = tickMonths(afterEffect, months)
+    let burned = 0
+    {
+      let t = afterEffect
+      for (let i = 0; i < months; i++) {
+        burned += t.burn - t.mrr
+        t = tickMonths(t, 1)
+      }
+    }
+    const delta = diffVisible(before, after)
+    const entry: DecisionLogEntry = {
+      month: s.month,
+      venue: card.venue,
+      cardId: card.id,
+      cardTitle: card.title,
+      optionLabel: opt.label,
+      tags: opt.tags ?? [],
+      before,
+      after,
+    }
+    set({
+      stats: after,
+      month: s.month + months,
+      cumNetBurn: s.cumNetBurn + burned,
+      log: [...s.log, entry],
+      seen: [...s.seen, card.id],
+      cardResult: { optionId, outcome: opt.outcome, delta, months },
+      pendingEnd: isLost(after),
+      pitchMod: s.pitchMod + (opt.pitchMod ?? 0),
+      decisionsSinceEvent: s.decisionsSinceEvent + (card.venue === 'vc' ? 0 : 1),
+      hudPulse: { id: ++pulseId, delta },
+    })
+  },
+
+  leaveVenue: () => {
+    const s = get()
+    if (s.pendingEnd) {
+      set({ phase: 'ending', endReason: s.pendingEnd, transition: s.transition + 1 })
+      return
+    }
+    // VC lobby card resolved → straight into the partner meeting.
+    if (s.venue === 'vc' && s.cardResult) {
+      set({ phase: 'vc', cardId: null, cardResult: null, vcAnswers: [], transition: s.transition + 1 })
+      return
+    }
+    set({ phase: 'street', venue: null, cardId: null, cardResult: null, transition: s.transition + 1 })
+    if (s.decisionsSinceEvent >= 2) {
+      set({ decisionsSinceEvent: 0 })
+      void fireMarketEvent()
+    }
+  },
+
+  startPitch: () => set({ phase: 'vc', vcAnswers: [] }),
+
+  resolvePitch: (answers, verdict) => {
+    const s = get()
+    const before = s.stats
+    let after = before
+    let terms: FundingTerms | null = null
+    const history = [...s.vcHistory, { month: s.month, outcome: verdict.outcome, reaction: verdict.reaction }]
+    if (verdict.outcome === 'fund' && verdict.terms) {
+      terms = verdict.terms
+      after = derive({
+        ...before,
+        cash: before.cash + terms.raise,
+        equity: before.equity * (1 - terms.dilution / 100),
+        lastPricedPost: terms.postMoney,
+        brand: before.brand + 10,
+        morale: before.morale + 15,
+      })
+      // Show the priced valuation on the HUD.
+      after = { ...after, valuation: terms.postMoney }
+    } else {
+      const bump = verdict.outcome === 'maybe' ? { brand: 2, morale: -3 } : { morale: -10, brand: -2 }
+      after = tickMonths(
+        applyEffect(before, { add: { ...bump, marketMod: Math.min(0, verdict.valuationDelta) * 0.3 } }),
+        1,
+      )
+    }
+    const delta = diffVisible(before, after)
+    const entry: DecisionLogEntry = {
+      month: s.month,
+      venue: 'vc',
+      cardId: 'partner-meeting',
+      cardTitle: `Partner meeting with Margot Vance (${verdict.outcome === 'fund' ? 'funded' : verdict.outcome === 'maybe' ? 'come back later' : 'passed'})`,
+      optionLabel: answers.map((a) => `"${a.answer.slice(0, 60)}"`).join(' / '),
+      tags: ['vc-' + verdict.outcome],
+      before,
+      after,
+    }
+    set({
+      stats: after,
+      vcAnswers: answers,
+      vcHistory: history,
+      vcVisits: s.vcVisits + 1,
+      log: [...s.log, entry],
+      month: verdict.outcome === 'fund' ? s.month : s.month + 1,
+      cumNetBurn: verdict.outcome === 'fund' ? s.cumNetBurn : s.cumNetBurn + (before.burn - before.mrr),
+      terms,
+      hudPulse: { id: ++pulseId, delta },
+      pendingEnd: verdict.outcome === 'fund' ? 'funded' : isLost(after),
+    })
+  },
+
+  leaveVC: () => {
+    const s = get()
+    if (s.pendingEnd) {
+      set({ phase: 'ending', endReason: s.pendingEnd, transition: s.transition + 1 })
+      return
+    }
+    set({ phase: 'street', venue: null, transition: s.transition + 1 })
+  },
+
+  toDebrief: () => set({ phase: 'debrief' }),
+  setDebrief: (d) => set({ debrief: d }),
+  dismissWire: () => set({ wire: null }),
+
+  playAgain: (same) => {
+    const f = get().founder
+    if (same && f) get().startRun(f)
+    else set({ phase: 'title', founder: f, transition: get().transition + 1 })
+  },
+}))
+
+async function fireMarketEvent() {
+  const ctx = useGame.getState().ctx()
+  const res = await ai.marketEvent(ctx)
+  const s = useGame.getState()
+  if (s.phase !== 'street' && s.phase !== 'venue') return
+  const ev = res.data
+  const d = ev.resourceDelta
+  const before = s.stats
+  const after = applyEffect(before, {
+    add: {
+      cash: d.cash ?? 0,
+      users: d.users ?? 0,
+      mrr: d.mrr ?? 0,
+      product: d.product ?? 0,
+      brand: d.brand ?? 0,
+      morale: d.morale ?? 0,
+      marketMod: d.valuation ?? 0,
+    },
+  })
+  const delta = diffVisible(before, after)
+  const entry: DecisionLogEntry = {
+    month: s.month,
+    venue: 'market',
+    cardId: 'market',
+    cardTitle: ev.headline,
+    optionLabel: '(market event)',
+    tags: ['market'],
+    before,
+    after,
+  }
+  useGame.setState({
+    stats: after,
+    log: [...s.log, entry],
+    usedEvents: [...s.usedEvents, ev.headline],
+    wire: { id: ++wireId, event: ev, source: res.source },
+    hudPulse: { id: ++pulseId, delta },
+  })
+  const lost = isLost(after)
+  if (lost) setTimeout(() => useGame.setState({ phase: 'ending', endReason: lost }), 2500)
+}
+
+export { termsFor }
