@@ -13,7 +13,7 @@ import { useIsTouch } from './ui/touch'
 import { TouchStick } from './ui/TouchStick'
 import { VCScene } from './ui/VCScene'
 import { VenueModal } from './ui/VenueModal'
-import { Wire } from './ui/Wire'
+import { MentorNews, StreetIntro } from './ui/Mentor'
 import type { Controls } from './world/Player'
 import { World } from './world/World'
 
@@ -55,7 +55,8 @@ export default function App() {
         {inRun && <HUD />}
         {phase === 'venue' && <VenueModal />}
         {phase === 'vc' && <VCScene />}
-        {inRun && <Wire />}
+        {inRun && <MentorNews />}
+        {phase === 'street' && <StreetIntro />}
         {phase === 'title' && <Title />}
         {phase === 'ending' && <EndScreen />}
         {phase === 'debrief' && <Debrief />}

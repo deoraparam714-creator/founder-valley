@@ -17,6 +17,7 @@ interface NPCDef {
   shirt: string
   pants: string
   hair: string
+  skin: string
   prop: 'cup' | 'laptop' | 'phone'
   vest?: string
   lines: (s: Stats, month: number) => string[]
@@ -24,8 +25,9 @@ interface NPCDef {
 
 export const NPCS: NPCDef[] = [
   {
-    name: 'Priya',
+    name: 'Kavya',
     role: 'Angel investor',
+    skin: '#b07447',
     x: -12.2,
     z: -2.6,
     face: 0.4,
@@ -43,6 +45,7 @@ export const NPCS: NPCDef[] = [
   {
     name: 'Dev',
     role: 'Two-time founder',
+    skin: '#8f5a34',
     x: 3.6,
     z: -1.6,
     face: -0.3,
@@ -53,24 +56,25 @@ export const NPCS: NPCDef[] = [
     lines: (s) => [
       s.runway < 4 && Number.isFinite(s.runway)
         ? `${runwayLabel(s.runway)} months of runway? I've been there. Cut burn before you need to.`
-        : 'My first company died with 40,000 users and zero revenue. Don\'t be me.',
-      s.morale < 50 ? 'Your team looks fried. Morale is a lagging indicator, friend.' : 'Talk to five customers this week. Then five more.',
+        : 'My first startup died with 40,000 free users and zero revenue. Don\'t be me.',
+      s.morale < 50 ? 'Your team looks fried. Morale is a lagging indicator, friend.' : 'Talk to five customers this week. Not your batchmates. Customers.',
     ],
   },
   {
-    name: 'Jordan',
-    role: 'VC associate',
+    name: 'Ananya',
+    role: 'Associate, Kaveri Ridge',
+    skin: '#c08a5c',
     x: 12.6,
     z: -2.2,
     face: 0.5,
     shirt: '#cfe3ff',
     pants: '#232b4a',
-    hair: '#c9a95c',
+    hair: '#1d1620',
     prop: 'phone',
     vest: '#2f4058',
     lines: (s, m) => [
-      m <= 2 ? 'Margot takes meetings upstairs. She asks about burn. Every time.' : `Month ${m}, huh? Margot will ask what changed since month one.`,
-      s.mrr >= 3 ? `People are talking about your ${money(s.mrr)} MRR. Go upstairs.` : 'Pro tip: bring real numbers. She can smell a hockey stick from the lobby.',
+      m <= 2 ? 'Vikram takes meetings on the ninth floor. He asks about burn. Every time.' : `Month ${m}, na? Vikram will ask what changed since month one.`,
+      s.mrr >= 3 ? `People are talking about your ${money(s.mrr)} MRR. Go upstairs.` : 'Bring real numbers. He can smell a hockey-stick slide from the lift.',
     ],
   },
 ]
@@ -137,7 +141,7 @@ function NPC({ def }: { def: NPCDef }) {
             </mesh>
           ))}
           <RoundedBox args={[0.5, 0.52, 0.48]} radius={0.18} smoothness={4} position={[0, 1.78, 0]} castShadow>
-            <meshStandardMaterial color="#e8bfa3" />
+            <meshStandardMaterial color={def.skin} />
           </RoundedBox>
           <RoundedBox args={[0.54, 0.2, 0.52]} radius={0.08} position={[0, 2.02, -0.03]}>
             <meshStandardMaterial color={def.hair} />

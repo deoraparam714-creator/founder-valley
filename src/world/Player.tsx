@@ -92,6 +92,19 @@ export function Player() {
         }
       }
     }
+    if (dir.lengthSq() > 0 || (stick.active && Math.hypot(stick.x, stick.z) > 0.15)) player.auto = null
+    else if (player.auto && canMove) {
+      // autopilot: head for the next waypoint, hurrying
+      const p = player.auto.points[0]
+      const dx = p.x - player.pos.x
+      const dz = p.z - player.pos.z
+      const d = Math.hypot(dx, dz)
+      if (d < 0.35 && player.auto.points.length > 1) player.auto.points.shift()
+      else if (d > 0.05) {
+        dir.set(dx / d, 0, dz / d)
+        speed = RUN * Math.min(1, 0.35 + d / 2)
+      }
+    }
     if (!canMove) dir.set(0, 0, 0)
     const target = dir.multiplyScalar(speed)
     // weighty acceleration, quicker braking
@@ -127,6 +140,7 @@ export function Player() {
         }
         if (dist < 1.25) {
           player.entering = { venue: d.venue, x: d.x, z: d.z, t: 0 }
+          player.auto = null
           useFx.getState().setFade(true)
           setTimeout(() => {
             useGame.getState().enterVenue(d.venue)
@@ -232,13 +246,13 @@ export function Player() {
               </mesh>
               <mesh position={[0, -0.6, 0]}>
                 <sphereGeometry args={[0.1, 10, 10]} />
-                <meshStandardMaterial color="#f2d2bd" />
+                <meshStandardMaterial color="#a8683a" />
               </mesh>
             </group>
           ))}
           {/* head */}
           <RoundedBox args={[0.62, 0.54, 0.56]} radius={0.16} smoothness={4} position={[0, 1.93, 0]} castShadow>
-            <meshStandardMaterial color="#fff4e6" roughness={0.5} />
+            <meshStandardMaterial color="#b07447" roughness={0.55} />
           </RoundedBox>
           <RoundedBox args={[0.5, 0.24, 0.1]} radius={0.06} position={[0, 1.95, 0.26]}>
             <meshStandardMaterial color="#1b1530" roughness={0.2} metalness={0.4} />

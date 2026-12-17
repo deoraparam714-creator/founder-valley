@@ -81,10 +81,10 @@ export function scoreTone(tone: VCAnswer['tone'], r: Readiness): number {
 
 export function microReaction(score: number, i: number): string {
   const lines: Record<number, string[]> = {
-    2: ['She writes something down and underlines it.', 'A small nod. "Good. That\'s the real answer."', 'She stops typing and looks up. That was the right answer.'],
-    1: ['"Okay." She tilts her head. "Go on."', 'She types a note. You can\'t tell if it is good.', 'A half-smile. "Fair."'],
-    0: ['Silence. She waits to see if you have more.', 'She glances at the clock on the wall.', '"Mm." She doesn\'t write anything.'],
-    [-1]: ['She puts the pen down.', '"That\'s what everyone says." She is not smiling.', 'She leans back. The temperature in the room drops a degree.'],
+    2: ['He writes something down and underlines it twice.', 'A small nod. "Good. That\'s the real answer."', 'He stops typing and looks up from his laptop. That was the right answer.'],
+    1: ['"Achha. Okay." He tilts his head. "Go on."', 'He types a note. You can\'t tell if it is good.', 'A half-smile over his filter coffee. "Fair."'],
+    0: ['Silence. He waits to see if you have more.', 'He glances out of the glass wall at the MG Road traffic.', '"Hmm." He doesn\'t write anything.'],
+    [-1]: ['He puts the pen down.', '"That\'s what everyone says." He is not smiling.', 'He leans back. The air conditioning suddenly feels very cold.'],
   }
   const set = lines[Math.max(-1, Math.min(2, score))]
   return set[i % set.length]

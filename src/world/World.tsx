@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { Buildings } from './Buildings'
 import { CameraRig } from './CameraRig'
 import { PALETTE } from './layout'
+import { Props } from './Props'
 import { NPCs } from './NPCs'
 import { Player } from './Player'
 import { player } from './playerState'
@@ -50,6 +51,7 @@ export function World() {
       <Skyline />
       <Street />
       <Buildings />
+      <Props />
       <NPCs />
       <Player />
       <CameraRig />

@@ -1,10 +1,11 @@
-import { useLayoutEffect, useMemo } from 'react'
-import { money, STAT_META } from '../game/format'
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
+import { millions, money, STAT_META } from '../game/format'
 import { cardById } from '../game/cards'
 import { applyEffect, diffVisible } from '../game/sim'
 import { useGame } from '../game/store'
 import type { CardOption, Resources } from '../game/types'
 import { VENUES } from '../game/venues'
+import { MentorLine } from './Mentor'
 import { useIsTouch } from './touch'
 
 const ORDER: (keyof Resources)[] = ['cash', 'mrr', 'users', 'runway', 'product', 'brand', 'morale', 'valuation']
@@ -36,7 +37,7 @@ function hiddenChips(opt: CardOption) {
   const a = opt.effect.add ?? {}
   if (a.equity) out.push({ label: `Equity ${a.equity > 0 ? '+' : '−'}${Math.abs(a.equity)}%`, good: a.equity > 0 })
   if (a.burn) out.push({ label: `Burn ${a.burn > 0 ? '+' : '−'}${money(Math.abs(a.burn))}/mo`, good: a.burn < 0 })
-  if (opt.effect.set?.lastPricedPost) out.push({ label: `Priced at $${opt.effect.set.lastPricedPost}M post`, good: false })
+  if (opt.effect.set?.lastPricedPost) out.push({ label: `Priced at ${millions(opt.effect.set.lastPricedPost)} post`, good: false })
   if (opt.pitchMod) out.push({ label: `Pitch ${opt.pitchMod > 0 ? '+' : '−'}${Math.abs(opt.pitchMod)}`, good: opt.pitchMod > 0 })
   const months = opt.months ?? 1
   out.push({ label: months === 0 ? '⏱ Same day' : `⏱ ${months} month${months > 1 ? 's' : ''}`, good: months === 0 })
@@ -54,6 +55,10 @@ export function VenueModal() {
   const venue = VENUES[venueId]
   const touch = useIsTouch()
   const card = cardId ? cardById(cardId) : null
+  // options appear once the mentor has finished setting the scene (or the player skips)
+  const [heardFor, setHeardFor] = useState<string | null>(null)
+  const heard = !!card && heardFor === card.id
+  const markHeard = useCallback(() => setHeardFor(cardId), [cardId])
 
   // Preview deltas are computed from the state when the card opened.
   const previews = useMemo(() => {
@@ -69,6 +74,13 @@ export function VenueModal() {
         return
       }
       if (!result) {
+        if (!heard) {
+          if (e.key === ' ' || e.key === 'Enter' || /^[1-4]$/.test(e.key)) {
+            e.preventDefault()
+            markHeard()
+          }
+          return
+        }
         const n = parseInt(e.key, 10)
         if (n >= 1 && n <= card.options.length) choose(card.options[n - 1].id)
       } else if (e.key === 'Enter' || e.key === 'Escape' || e.key === ' ') {
@@ -78,7 +90,7 @@ export function VenueModal() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [card, result, choose, leave])
+  }, [card, result, choose, leave, heard, markHeard])
 
   const continueLabel = pendingEnd
     ? pendingEnd === 'morale'
@@ -119,10 +131,20 @@ export function VenueModal() {
             <div className="p-7 compact:p-4">
               <div className="font-mono text-[11px] font-bold tracking-[0.2em] text-cream/50">{card.kicker.toUpperCase()}</div>
               <h2 className="mt-1 font-display text-[32px] leading-[1.1] font-bold compact:text-[25px]">{card.title}</h2>
-              <p className="mt-3 text-[15.5px] leading-relaxed text-cream/85 compact:text-[14.5px]">{card.scenario}</p>
+              <div className="mt-4">
+                {result ? (
+                  <p className="text-[14px] leading-relaxed text-cream/60">{card.scenario}</p>
+                ) : (
+                  <MentorLine key={card.id} text={card.scenario} onDone={markHeard} />
+                )}
+              </div>
 
-              {!result ? (
-                <div className="mt-6 space-y-2.5">
+              {!result && !heard ? (
+                <button onClick={markHeard} className="mt-5 w-full rounded-xl border border-dashed border-cream/15 py-2.5 text-[12.5px] text-cream/50 hover:text-cream">
+                  {touch ? 'Tap to see your options' : 'Press Space to see your options'}
+                </button>
+              ) : !result ? (
+                <div className="anim-fade-up mt-6 space-y-2.5">
                   {card.options.map((o, i) => (
                     <button
                       key={o.id}
@@ -148,7 +170,9 @@ export function VenueModal() {
                     <div className="font-mono text-[10.5px] font-bold tracking-[0.22em] text-gold">
                       YOU CHOSE · {card.options.find((o) => o.id === result.optionId)!.label.toUpperCase()}
                     </div>
-                    <p className="mt-2 font-display text-[19px] leading-snug text-cream italic">"{result.outcome}"</p>
+                    <div className="mt-3">
+                      <MentorLine text={result.outcome} size={touch ? 56 : 64} />
+                    </div>
                     <div className="mt-4 mb-1.5 font-mono text-[10px] font-bold tracking-[0.2em] text-cream/45">
                       {result.months > 0 ? `${result.months} MONTH${result.months > 1 ? 'S' : ''} LATER` : 'IMMEDIATELY'}
                     </div>

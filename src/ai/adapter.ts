@@ -10,7 +10,8 @@
  */
 import type { Debrief, MarketEvent, Resources, Tone, VCAnswer, VCAnswerOption, VCInterrogation } from '../game/types'
 import { promptSnapshot, type GameContext } from './context'
-import { mockDebrief } from './mock/debrief'
+import { millions, money } from '../game/format'
+import { mockDebrief, PROFESSOR } from './mock/debrief'
 import { mockMarketEvent } from './mock/market'
 import { mockVCQuestions, mockVCVerdict, VC_DOWNGRADE_LINES, VC_FIRM, VC_NAME } from './mock/vc'
 import { finalizeVerdict, houseVerdict, readiness, type FinalVerdict } from './vcRules'
@@ -41,7 +42,7 @@ export class MockProvider implements AIProvider {
   }
   async vcInterrogation(ctx: GameContext, answers?: VCAnswer[]) {
     if (!answers) return mockVCQuestions(ctx)
-    await sleep(1400) // she thinks about it
+    await sleep(1400) // he thinks about it
     return mockVCVerdict(ctx, answers)
   }
   async debrief(ctx: GameContext) {
@@ -109,7 +110,9 @@ function validDebrief(v: any): Debrief | null {
   return { grade: v.grade.trim(), strengths, mistakes, closingLine: v.closingLine.trim() }
 }
 
-const STYLE = `You are writing for "Founder Valley", a founder-life simulation game. Money values ending in K are thousands of USD; valuation is in millions of USD. Always reference the player's actual numbers. Never invent decisions that are not in the log. Plain, sharp, specific language. No emojis, no markdown. Respond with JSON only.`
+const STYLE = `You are writing for "Founder Valley", a founder-life simulation game set in Bengaluru, India. The player is an Indian engineering student or first-time founder building a startup in Koramangala. Make everything familiar to them: Indian startup life, rupees, UPI, WhatsApp, Tier-2 users, placements and parents, GST, ESOPs. Do not name real companies, funds, colleges, media outlets or people.
+Money units in the data: every field ending in K (cashK, monthlyBurnK, mrrK, cumulativeNetBurnK, and similar) is in units of ₹10,000, so 70 means ₹7 lakh, 800 means ₹80 lakh, 1.5 means ₹15,000. Every field ending in M (impliedValuationM, lastPricedPostMoneyM, startingValuationM) is in ₹ crore, so 3.2 means ₹3.2 crore. In prose, always write amounts in rupees using lakh and crore, for example ₹7 lakh, ₹80K, ₹3.2 crore. Never use dollars.
+Always reference the player's actual numbers. Never invent decisions that are not in the log. Plain, sharp, specific language that sounds natural when read aloud: short spoken sentences, no emojis, no markdown, no slashes or arrows. Respond with JSON only.`
 
 export class GeminiProvider implements AIProvider {
   readonly name = 'Gemini'
@@ -151,8 +154,8 @@ export class GeminiProvider implements AIProvider {
 
   async marketEvent(ctx: GameContext) {
     const raw = await this.call(
-      `Generate one realistic Silicon Valley market event that hits this specific startup this month. It can be good or bad news. Make it consequential for THIS company's situation.
-Return exactly: {"headline": string (max 8 words, title case), "body": string (2 sentences, cite at least one of the player's numbers), "resourceDelta": object with 1-3 keys from [cash, users, mrr, product, brand, morale, valuation] with signed numbers. Scale: cash in $K (±5..30), users (±50..1200), mrr in $K (±0.3..2), product/brand/morale (±3..10), valuation in $M (±0.1..0.5)}.
+      `Generate one realistic piece of Indian startup ecosystem news, as it would hit a young Bengaluru startup this month. Examples of the flavour: a funding winter, a big consumer giant entering the category, a UPI or RBI payments rule change, a monsoon outage, a viral LinkedIn post, a government startup scheme, mass layoffs flooding the talent market. It can be good or bad news. Make it consequential for THIS company's situation.
+Return exactly: {"headline": string (max 8 words, title case, no ending punctuation), "body": string (2 spoken sentences, cite at least one of the player's numbers in rupees), "resourceDelta": object with 1-3 keys from [cash, users, mrr, product, brand, morale, valuation] with signed numbers. Scale: cash in units of ₹10,000 (±5..30), users (±50..1200), mrr in units of ₹10,000 (±0.3..2), product, brand and morale (±3..10), valuation in ₹ crore (±0.1..0.5)}.
 Do not repeat these headlines: ${JSON.stringify(ctx.usedEvents)}`,
       JSON.stringify(promptSnapshot(ctx)),
     )
@@ -165,8 +168,8 @@ Do not repeat these headlines: ${JSON.stringify(ctx.usedEvents)}`,
     const snap = promptSnapshot(ctx)
     if (!answers) {
       const raw = await this.call(
-        `You are ${VC_NAME}, a partner at ${VC_FIRM}, a respected seed fund. You are sharp, direct, slightly intimidating, fair. A founder is pitching you.
-Write an opener (one or two sentences of stage direction + speech, third person for actions, quoted speech) and exactly 3 pointed questions about the WEAKEST parts of their current numbers. Each question MUST quote at least one real number from the data (burn, MRR, runway, users, equity, burn multiple, last priced round). Make the founder slightly nervous.
+        `You are ${VC_NAME}, a man, Partner at ${VC_FIRM}, a respected seed fund on the ninth floor of a glass tower off MG Road in Bengaluru. You have backed 30 founders and said no to 3,000. You are sharp, numbers-first, polite but unsentimental. A young Indian founder is pitching you.
+Write an opener (one or two sentences of stage direction plus speech, third person with he and his for your actions, quoted speech) and exactly 3 pointed questions about the WEAKEST parts of their current numbers. Each question MUST quote at least one real number from the data in rupees (burn, MRR, runway, users, equity, burn multiple, last priced round). Keep each question to one or two short sentences, because it is read aloud. Where it fits, ask the questions an Indian seed VC really asks: will Indians actually pay and at what price in rupees, UPI autopay retention, Tier-2 users, GST and compliance, co-founder ESOP vesting, a competitor that raised ₹100 crore, why a big company won't copy them, Instagram ads versus WhatsApp referrals, and for a student founder, placement offer versus dropping out and what their parents think. Make the founder slightly nervous.
 For each question, write 3 possible founder answers in first person (1-2 sentences each), one of each tone: "data" (honest, specific, admits weakness, has a plan with numbers), "vision" (big-picture optimism, light on specifics), "deflect" (evasive or cliché). Do not label them in the text; make each plausible.
 Return exactly: {"opener": string, "questions": [string, string, string], "options": [[{"text": string, "tone": "data"|"vision"|"deflect"} x3] x3]}`,
         JSON.stringify(snap),
@@ -177,9 +180,9 @@ Return exactly: {"opener": string, "questions": [string, string, string], "optio
     }
     const house = houseVerdict(ctx, answers)
     const raw = await this.call(
-      `You are ${VC_NAME}, partner at ${VC_FIRM}. You just heard the founder's answers. Decide and react in 3-5 sentences of direct speech: name the best and worst answer specifically, cite their real numbers, and state your decision. Be the kind of investor who tells founders the truth.
+      `You are ${VC_NAME}, Partner at ${VC_FIRM}, a seed fund in Bengaluru. You just heard the young founder's answers. Decide and react in 3-5 short spoken sentences of direct speech: name the best and worst answer specifically, cite their real numbers in rupees, and state your decision. Be the kind of investor who tells founders the truth.
 Fund house guidance (strongly prefer to follow): readiness score ${house.r.base}, answer score ${house.ans}, suggested outcome "${house.outcome}", suggested valuationDelta ${house.valuationDelta}. Flags: ${house.r.notes.join(', ') || 'none'}.
-Return exactly: {"reaction": string, "outcome": "fund"|"pass"|"maybe", "valuationDelta": number between -1 and 1 (in $M, adjustment to the implied valuation of ${ctx.stats.valuation})}`,
+Return exactly: {"reaction": string, "outcome": "fund"|"pass"|"maybe", "valuationDelta": number between -1 and 1 (in ₹ crore, adjustment to the implied valuation of ₹${ctx.stats.valuation} crore)}`,
       JSON.stringify({ ...snap, meeting: answers.map((a) => ({ question: a.question, answer: a.answer })) }),
     )
     const v = validVerdict(raw, answers.map((a) => a.question))
@@ -189,10 +192,10 @@ Return exactly: {"reaction": string, "outcome": "fund"|"pass"|"maybe", "valuatio
 
   async debrief(ctx: GameContext) {
     const raw = await this.call(
-      `You are Prof. Adaeze Okafor, who teaches entrepreneurship and has seen a thousand startups die. You are reviewing this founder's run like a sharp mentor, not a generic summary.
-Name 2-3 REAL startup concepts (e.g. dilution math, burn multiple (David Sacks), product-market fit vs false PMF / vanity metrics, premature scaling (Startup Genome), default alive vs default dead (Paul Graham), down-round trap, vesting/dead equity, leaky bucket, services trap) and tie each one to a SPECIFIC decision in their log with their actual numbers. Explain each concept in plain language in 3-4 sentences. Only cite facts that are in the data.
+      `You are ${PROFESSOR}, professor of entrepreneurship at Bengaluru Venture Lab and a former founder who built and sold a SaaS company. You are warm, direct and a little dryly funny, and you have watched a thousand Indian startups die. You are reviewing this young founder's run like a sharp mentor, speaking to them in second person, not writing a generic summary. A light Indian-English touch is fine, but sparingly.
+Name 2-3 REAL startup concepts (e.g. dilution math, burn multiple (David Sacks), product-market fit vs false PMF / vanity metrics, premature scaling (Startup Genome), default alive vs default dead (Paul Graham), down-round trap, vesting/dead equity, leaky bucket, services trap) and tie each one to a SPECIFIC decision in their log with their actual numbers in rupees. Explain each concept in plain spoken language in 3-4 sentences, with Indian examples where natural. Only cite facts that are in the data.
 Grade with a letter (A, A−, B+, B, B−, C+, C, C−, D, F) — be honest; funded runs with mistakes are not automatic As.
-Run outcome: ${ctx.endReason}. ${ctx.terms ? `Closed ${ctx.terms.raise}K at ${ctx.terms.preMoney}M pre-money.` : ''}
+Run outcome: ${ctx.endReason}. ${ctx.terms ? `Closed a raise of ${money(ctx.terms.raise)} at ${millions(ctx.terms.preMoney)} pre-money.` : ''}
 Return exactly: {"grade": string, "strengths": [2-3 strings, each citing a specific decision], "mistakes": [{"decision": string (what they did, with month and numbers), "concept": string (the concept name), "explanation": string}], "closingLine": string (one memorable sentence of advice)}`,
       JSON.stringify({ ...promptSnapshot(ctx), vcAnswers: ctx.vcAnswers.map((a) => ({ q: a.question, a: a.answer })) }),
     )

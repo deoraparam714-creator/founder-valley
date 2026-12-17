@@ -35,7 +35,7 @@ export function Title() {
       <div className="relative m-auto grid w-full max-w-[1280px] grid-cols-1 gap-10 px-10 py-10 lg:grid-cols-[1.05fr_1fr] compact:gap-6 compact:px-4 compact:py-6">
         <div className="anim-fade-up flex flex-col justify-center">
           <div className="mb-5 flex items-center gap-3 font-mono text-[11px] font-bold tracking-[0.3em] text-gold">
-            <span className="h-px w-10 bg-gold/60" /> A FOUNDER-LIFE SIMULATION
+            <span className="h-px w-10 bg-gold/60" /> A BENGALURU FOUNDER STORY
           </div>
           <h1 className="font-display text-[88px] leading-[0.86] max-md:text-[64px] font-black tracking-tight text-cream drop-shadow-[0_6px_30px_rgba(255,138,91,0.35)]">
             Founder
@@ -43,11 +43,11 @@ export function Title() {
             <span className="text-coral italic">Valley</span>
           </h1>
           <p className="mt-6 max-w-md text-[17px] leading-relaxed text-cream/80">
-            One street. Three doors. A few months of runway. Walk Silicon Valley, make the calls real founders make, survive a partner
+            One street. Three doors. A few months of runway. Walk Koramangala in Bengaluru, make the calls real founders make, survive a partner
             meeting — and find out what a professor thinks of every decision you made.
           </p>
           <div className="mt-7 flex flex-wrap gap-2 text-[12px] text-cream/70">
-            {['5–8 minute runs', 'Runway hits zero → you die', 'Close a seed round → you win'].map((t) => (
+            {['10–15 minute runs', 'Runway hits zero → game over', 'Close a seed round → you win', 'A mentor narrates every call'].map((t) => (
               <span key={t} className="rounded-full border border-cream/15 bg-cream/5 px-3 py-1">
                 {t}
               </span>
@@ -141,7 +141,7 @@ export function Title() {
             className="group mt-6 flex w-full items-center justify-between rounded-2xl bg-coral px-6 py-4 text-left text-ink transition-all duration-200 hover:bg-peach disabled:cursor-not-allowed disabled:opacity-40"
           >
             <span>
-              <span className="block font-display text-[22px] font-black">Enter Silicon Valley</span>
+              <span className="block font-display text-[22px] font-black">Enter Bengaluru</span>
               <span className="block text-[12px] text-ink/70">
                 Goal: close a seed round above {millions(initialStats({ name: 'x', origin }).valuation)} before the money runs out.
               </span>

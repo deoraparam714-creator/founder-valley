@@ -226,3 +226,22 @@ button {
 .stick-hint {
   animation: stickHint 2.4s ease-in-out infinite;
 }
+
+/* mentor: pops in like a story-mode portrait; mouth moves while she talks */
+@keyframes mentorPop {
+  0% { opacity: 0; transform: translateY(14px) scale(0.6) rotate(-6deg); }
+  60% { opacity: 1; transform: translateY(-3px) scale(1.06) rotate(2deg); }
+  100% { opacity: 1; transform: none; }
+}
+.anim-mentor-pop {
+  animation: mentorPop 0.55s cubic-bezier(0.2, 1.2, 0.4, 1) both;
+}
+@keyframes talk {
+  0%, 100% { transform: scaleY(0.3); }
+  50% { transform: scaleY(1); }
+}
+.mentor-talk {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: talk 0.22s ease-in-out infinite;
+}

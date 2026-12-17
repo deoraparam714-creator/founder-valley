@@ -6,6 +6,8 @@ import { compact, millions, money } from '../game/format'
 import { ORIGINS } from '../game/origins'
 import { useGame } from '../game/store'
 import { VENUES } from '../game/venues'
+import { MentorPortrait } from './Mentor'
+import { speak, stopSpeaking, useVoice, voiceSupported } from './voice'
 
 export function Debrief() {
   const debrief = useGame((s) => s.debrief)
@@ -19,6 +21,16 @@ export function Debrief() {
   const month = useGame((s) => s.month)
   const playAgain = useGame((s) => s.playAgain)
   const started = useRef(false)
+  const talking = useVoice((v) => v.speaking === 'mentor')
+  const voiceOn = useVoice((v) => v.on)
+
+  // She reads out the grade and her closing words once the debrief arrives.
+  useEffect(() => {
+    if (!debrief) return
+    speak(`${founder.name.split(' ')[0]}, your grade is ${debrief.data.grade}. ${debrief.data.closingLine}`, 'mentor')
+    return () => stopSpeaking()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debrief])
 
   useEffect(() => {
     if (started.current || debrief) return
@@ -40,14 +52,14 @@ export function Debrief() {
 
   return (
     <div className="absolute inset-0 z-40 overflow-y-auto bg-ink/80 backdrop-blur-md">
-      <div className="mx-auto max-w-[920px] px-6 py-10">
+      <div className="mx-auto max-w-[920px] px-6 py-10 compact:px-2 compact:py-3">
         <article className="paper anim-fade-up relative overflow-hidden rounded-[28px] shadow-[0_40px_120px_-30px_rgba(0,0,0,0.8)]">
           {/* masthead */}
-          <header className="relative border-b border-ink/10 px-10 pt-9 pb-7">
+          <header className="relative border-b border-ink/10 px-10 pt-9 pb-7 compact:px-5 compact:pt-6">
             <div className="flex items-start justify-between gap-6">
               <div>
-                <div className="font-mono text-[11px] font-bold tracking-[0.3em] text-coral">PROFESSOR'S DEBRIEF</div>
-                <h1 className="mt-2 font-display text-[44px] leading-[1.02] font-black">{founder.name}</h1>
+                <div className="font-mono text-[11px] font-bold tracking-[0.3em] text-coral">MENTOR'S DEBRIEF</div>
+                <h1 className="mt-2 font-display text-[44px] leading-[1.02] font-black compact:text-[32px]">{founder.name}</h1>
                 <div className="mt-2 text-[14px] text-ink/60">
                   {ORIGINS[founder.origin].name} founder · reviewed by <b className="text-ink">{PROFESSOR}</b>, {PROFESSOR_TITLE}
                 </div>
@@ -94,7 +106,7 @@ export function Debrief() {
           </header>
 
           {!debrief ? (
-            <div className="px-10 py-10">
+            <div className="px-10 py-10 compact:px-5 compact:py-6">
               <div className="font-display text-[22px] italic">The Professor is reading your decision log…</div>
               <ul className="mt-5 space-y-2">
                 {decisions.map((e, i) => (
@@ -107,7 +119,7 @@ export function Debrief() {
               </ul>
             </div>
           ) : (
-            <div className="px-10 pt-8 pb-10">
+            <div className="px-10 pt-8 pb-10 compact:px-5 compact:pt-6">
               {/* mistakes */}
               <section>
                 <h2 className="font-mono text-[11px] font-bold tracking-[0.28em] text-ink/50">WHAT I'D MAKE YOU STUDY</h2>
@@ -139,9 +151,30 @@ export function Debrief() {
               </section>
 
               {/* closing */}
-              <blockquote className="mt-9 border-l-4 border-coral pl-6">
-                <p className="font-display text-[26px] leading-snug font-medium italic">"{debrief.data.closingLine}"</p>
-                <footer className="mt-2 text-[13px] text-ink/55">— {PROFESSOR}</footer>
+              <blockquote className="mt-9 flex items-start gap-4 border-l-4 border-coral pl-5 compact:gap-3 compact:pl-3">
+                <MentorPortrait size={72} talking={talking} />
+                <div className="min-w-0">
+                  <p className="font-display text-[26px] leading-snug font-medium italic compact:text-[20px]">"{debrief.data.closingLine}"</p>
+                  <footer className="mt-2 flex flex-wrap items-center gap-3 text-[13px] text-ink/55">
+                    <span>{PROFESSOR}</span>
+                    {voiceSupported && voiceOn && (
+                      <button
+                        onClick={() =>
+                          speak(
+                            [
+                              ...debrief.data.mistakes.map((m) => `${m.concept}. ${m.explanation}`),
+                              debrief.data.closingLine,
+                            ].join(' '),
+                            'mentor',
+                          )
+                        }
+                        className="rounded-full bg-ink/10 px-3 py-1 font-mono text-[10.5px] font-bold tracking-[0.12em] text-ink/70 hover:bg-ink/15"
+                      >
+                        ▶ HEAR HER NOTES
+                      </button>
+                    )}
+                  </footer>
+                </div>
               </blockquote>
 
               {/* timeline */}

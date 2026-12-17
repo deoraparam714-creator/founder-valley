@@ -15,24 +15,24 @@ export interface OriginDef {
 export const ORIGINS: Record<OriginId, OriginDef> = {
   student: {
     id: 'student',
-    name: 'College Student',
-    tagline: 'Ramen budget. Infinite optimism.',
+    name: 'Engineering Student',
+    tagline: 'Mess-food budget. Infinite optimism.',
     blurb:
-      'You run on dining-hall coffee and a campus group chat with 4,000 people in it. Rent is cheap, your friends are your first users, and nobody takes you seriously yet.',
-    perks: ['Longest runway', 'Campus network: 120 users on day one', 'High brand & morale'],
-    risks: ['Low cash', 'Thin product', 'VCs ask if you will drop out'],
+      'Third-year B.Tech, a hostel room, and two batchmates building with you. Your campus WhatsApp groups reach 4,000 students. You have ₹7 L from a hackathon prize, savings and a little family help. Placement season is coming, and your parents keep asking about a safe job.',
+    perks: ['Longest runway, burn of just ₹80K a month', 'Campus network gives 120 users on day one', 'High brand and morale'],
+    risks: ['Only ₹7 L in the bank', 'Thin product', 'Placement offers, parents, and VCs asking if you will drop out'],
     color: '#ff7a59',
     accent: '#ffd166',
     start: { cash: 70, burn: 8, users: 120, mrr: 0, product: 20, brand: 38, morale: 82 },
   },
   techy: {
     id: 'techy',
-    name: 'Techy',
+    name: 'Ex-Big Tech Engineer',
     tagline: 'Shipped at scale. Never sold a thing.',
     blurb:
-      'Six years at a big-tech infra team, a vested RSU cushion, and a prototype that already works. You can build anything. The question is whether anyone will buy it.',
-    perks: ['Strong product from day one', 'More starting cash', 'Easier to build'],
-    risks: ['Shorter runway — Bay Area burn', 'Low brand', 'Harder to sell'],
+      'You quit an SDE-2 job at a big product company in Whitefield. Savings and sold ESOPs give you ₹16 L, and two ex-colleagues joined on discounted salaries. Your prototype already works. You can build anything. The question is whether anyone will pay for it.',
+    perks: ['Strong product from day one', 'More starting cash, ₹16 L', 'Easier to build'],
+    risks: ['Shorter runway, ₹2.4 L a month burn on Bengaluru rent and salaries', 'Low brand', 'Has never sold anything'],
     color: '#3cc6b8',
     accent: '#9ad8ff',
     start: { cash: 160, burn: 24, users: 15, mrr: 0, product: 52, brand: 12, morale: 66 },

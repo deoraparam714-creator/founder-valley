@@ -260,7 +260,7 @@ export const useGame = create<GameState>((set, get) => ({
       month: s.month,
       venue: 'vc',
       cardId: 'partner-meeting',
-      cardTitle: `Partner meeting with Margot Vance (${verdict.outcome === 'fund' ? 'funded' : verdict.outcome === 'maybe' ? 'come back later' : 'passed'})`,
+      cardTitle: `Partner meeting with Vikram Shetty (${verdict.outcome === 'fund' ? 'funded' : verdict.outcome === 'maybe' ? 'come back later' : 'passed'})`,
       optionLabel: answers.map((a) => `"${a.answer.slice(0, 60)}"`).join(' / '),
       tags: ['vc-' + verdict.outcome],
       before,

@@ -1,18 +1,27 @@
 import type { Resources } from './types'
 
+/**
+ * Money is modelled in abstract units and shown in Indian rupees:
+ * cash / burn / MRR: 1 unit = ₹10,000; valuation: 1 unit = ₹1 crore.
+ * (The balance was tuned once; only the currency on screen changed.)
+ */
+const trim = (x: string) => x.replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '$1')
+
 export function money(k: number): string {
-  // k is $K
   const sign = k < 0 ? '−' : ''
-  const a = Math.abs(k)
-  if (a >= 1000) return `${sign}$${(a / 1000).toFixed(a >= 10000 ? 0 : 2).replace(/\.?0+$/, '')}M`
-  if (a >= 10) return `${sign}$${Math.round(a)}K`
-  if (a >= 1) return `${sign}$${a.toFixed(1).replace(/\.0$/, '')}K`
-  return `${sign}$${Math.round(a * 1000)}`
+  const r = Math.abs(k) * 10000 // rupees
+  if (r >= 1e7) return `${sign}₹${trim((r / 1e7).toFixed(r >= 1e8 ? 1 : 2))} Cr`
+  if (r >= 1e5) return `${sign}₹${trim((r / 1e5).toFixed(r >= 1e6 ? 0 : 1))} L`
+  if (r >= 1000) return `${sign}₹${Math.round(r / 1000)}K`
+  return `${sign}₹${Math.round(r)}`
 }
 
+/** Valuation units are ₹ crore. */
 export function millions(m: number): string {
   const sign = m < 0 ? '−' : ''
-  return `${sign}$${Math.abs(m).toFixed(Math.abs(m) >= 10 ? 1 : 2).replace(/0$/, '')}M`
+  const a = Math.abs(m)
+  if (a < 1) return `${sign}₹${Math.round(a * 100)} L`
+  return `${sign}₹${trim(a.toFixed(a >= 10 ? 1 : 2))} Cr`
 }
 
 export function compact(n: number): string {

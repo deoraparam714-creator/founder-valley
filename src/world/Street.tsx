@@ -190,13 +190,13 @@ export function Street() {
           <meshStandardMaterial color="#2c2140" />
         </mesh>
         <Text font={FONTS.display} position={[0.3, 5.42, 0]} rotation={[0, Math.PI / 2, 0]} fontSize={0.62} color="#ffd166" anchorX="center" anchorY="middle" outlineWidth={0} letterSpacing={0.02}>
-          UNIVERSITY AVE
+          80 FEET ROAD
         </Text>
       </group>
 
       {/* Painted street name on the road */}
       <Text font={FONTS.sans} position={[-24, 0.02, 7.4]} rotation={[-Math.PI / 2, 0, 0]} fontSize={0.9} color="#ffd9a8" fillOpacity={0.6} letterSpacing={0.4} anchorX="center">
-        SLOW · FOUNDERS CROSSING
+        SLOW · FOUNDERS CROSSING · KORAMANGALA
       </Text>
 
     </group>

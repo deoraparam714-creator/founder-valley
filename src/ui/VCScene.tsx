@@ -6,6 +6,7 @@ import { millions, money, runwayLabel, compact } from '../game/format'
 import { useGame } from '../game/store'
 import type { VCAnswer, VCAnswerOption, VCInterrogation } from '../game/types'
 import { useIsTouch } from './touch'
+import { speak, stopSpeaking, useVoice } from './voice'
 
 type Line = { who: 'vc' | 'you' | 'stage'; text: string; id: number }
 
@@ -40,29 +41,38 @@ function MeetingClock() {
   )
 }
 
-function Avatar() {
+function Avatar({ size = 150, talking = false }: { size?: number; talking?: boolean }) {
   return (
-    <div className="relative h-[150px] w-[150px]">
+    <div className="relative" style={{ width: size, height: size }}>
       <div className="absolute inset-0 rounded-full bg-gradient-to-br from-gold via-coral to-mauve opacity-90" />
       <svg viewBox="0 0 150 150" className="absolute inset-0">
         <circle cx="75" cy="75" r="70" fill="#231b3d" />
-        {/* shoulders / blazer */}
-        <path d="M22 150 C 28 112, 52 100, 75 100 C 98 100, 122 112, 128 150 Z" fill="#2f4058" />
-        <path d="M64 102 L75 128 L86 102 Z" fill="#f2efe9" />
+        {/* navy blazer, white open-collar shirt */}
+        <path d="M22 150 C 28 112, 52 100, 75 100 C 98 100, 122 112, 128 150 Z" fill="#26324f" />
+        <path d="M62 102 L75 132 L88 102 Z" fill="#f2efe9" />
+        <path d="M62 102 L70 114 L75 104 Z M88 102 L80 114 L75 104 Z" fill="#dcd6cc" />
         {/* neck + head */}
-        <rect x="66" y="84" width="18" height="20" rx="6" fill="#d9a88a" />
-        <ellipse cx="75" cy="64" rx="25" ry="29" fill="#e8bfa3" />
-        {/* hair: sharp silver bob */}
-        <path d="M48 66 C 46 36, 62 30, 77 30 C 96 30, 106 42, 103 70 L 98 74 C 98 56, 90 46, 75 45 C 62 46, 54 54, 53 74 Z" fill="#cfd3dc" />
-        {/* glasses */}
-        <rect x="56" y="60" width="16" height="10" rx="3" fill="none" stroke="#1b1530" strokeWidth="2.4" />
-        <rect x="78" y="60" width="16" height="10" rx="3" fill="none" stroke="#1b1530" strokeWidth="2.4" />
-        <line x1="72" y1="64" x2="78" y2="64" stroke="#1b1530" strokeWidth="2" />
-        <circle cx="64" cy="65" r="1.8" fill="#1b1530" />
-        <circle cx="86" cy="65" r="1.8" fill="#1b1530" />
-        <path d="M67 82 Q 75 84 83 82" stroke="#a0624f" strokeWidth="2" fill="none" strokeLinecap="round" />
+        <rect x="66" y="84" width="18" height="20" rx="6" fill="#8a5432" />
+        <ellipse cx="75" cy="63" rx="24" ry="28" fill="#a1653b" />
+        {/* short black hair, side part, a little grey at the temples */}
+        <path d="M50 62 C 48 36, 62 31, 77 31 C 94 31, 103 40, 101 62 C 99 50, 92 44, 80 43 C 70 44, 60 46, 55 64 Z" fill="#17121c" />
+        <path d="M51 60 L54 66 M99 60 L96 66" stroke="#9c97a8" strokeWidth="2.4" strokeLinecap="round" />
+        {/* trimmed beard */}
+        <path d="M52 66 C 54 86, 64 92, 75 92 C 86 92, 96 86, 98 66 C 95 78, 88 84, 75 84 C 62 84, 55 78, 52 66 Z" fill="#1f1820" opacity="0.92" />
+        <path d="M66 78 Q 75 74 84 78" stroke="#1f1820" strokeWidth="3" fill="none" strokeLinecap="round" />
+        {/* brows + eyes */}
+        <path d="M60 56 Q 66 53 71 56" stroke="#17121c" strokeWidth="2.6" fill="none" strokeLinecap="round" />
+        <path d="M79 56 Q 84 53 90 56" stroke="#17121c" strokeWidth="2.6" fill="none" strokeLinecap="round" />
+        <circle cx="66" cy="62" r="2.2" fill="#17121c" />
+        <circle cx="85" cy="62" r="2.2" fill="#17121c" />
+        <path d="M75 64 Q 73 71 76 73" stroke="#7a4626" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+        {talking ? (
+          <ellipse cx="75" cy="81" rx="5" ry="3.2" fill="#3a1a1f" className="mentor-talk" />
+        ) : (
+          <path d="M69 81 L81 81" stroke="#3a1a1f" strokeWidth="2.2" strokeLinecap="round" />
+        )}
       </svg>
-      <span className="absolute right-2 bottom-3 h-4 w-4 rounded-full border-2 border-ink bg-good" />
+      {size >= 80 && <span className="absolute right-2 bottom-3 h-4 w-4 rounded-full border-2 border-ink bg-good" />}
     </div>
   )
 }
@@ -106,6 +116,15 @@ export function VCScene() {
   }
 
   const tw = useTypewriter(typing?.text ?? '', typing?.who === 'stage' ? 70 : 52)
+  const vcSpeaking = useVoice((v) => v.speaking === 'vc')
+  const vcTalking = vcSpeaking || (typing?.who === 'vc' && !tw.done)
+
+  // Vikram's lines are read aloud as they start typing; queued so back-to-back lines don't cut each other off.
+  useEffect(() => {
+    if (typing?.who === 'vc') speak(typing.text, 'vc', { queue: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typing?.id])
+  useEffect(() => () => stopSpeaking(), [])
 
   // advance the line queue when typing finishes
   useEffect(() => {
@@ -139,7 +158,7 @@ export function VCScene() {
       setSource(r.source)
       say(
         [
-          { who: 'stage', text: `Ninth floor. Glass walls. ${VC_NAME} is already seated, your numbers open on her screen.` },
+          { who: 'stage', text: `Ninth floor, off MG Road. Glass walls, a view of the Cubbon Park trees. ${VC_NAME} is already seated, your numbers open on his screen.` },
           { who: 'vc', text: r.data.opener ?? 'I have three questions.' },
           { who: 'vc', text: r.data.questions[0] },
         ],
@@ -154,6 +173,7 @@ export function VCScene() {
 
   const answer = (text: string, tone: VCAnswerOption['tone'] | 'free') => {
     if (!plan || stage !== 'answer') return
+    stopSpeaking()
     const r = readiness(ctxFn())
     const score = tone === 'free' ? scoreFreeText(text) : scoreTone(tone, r)
     const a: VCAnswer = { question: plan.questions[qIndex], answer: text, tone, score }
@@ -171,7 +191,7 @@ export function VCScene() {
         setStage('answer')
       })
     } else {
-      say([reaction, { who: 'stage', text: 'She closes her laptop and looks at you for a long second.' }], () => {
+      say([reaction, { who: 'stage', text: 'He closes his laptop and looks at you for a long second.' }], () => {
         setStage('deliberating')
         ai.vcVerdict(ctxFn(), next).then((res) => {
           setVerdict(res.data)
@@ -216,7 +236,7 @@ export function VCScene() {
       <div className="anim-fade-up grid h-full w-full max-w-[1180px] grid-cols-[300px_1fr] gap-5 compact:grid-cols-1 compact:grid-rows-[auto_minmax(0,1fr)] compact:gap-2">
         {/* phones: the partner + her screen as one strip */}
         <header className="glass hidden items-center gap-3 rounded-2xl px-3 py-2 compact:flex">
-          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-gold via-coral to-mauve font-display text-[13px] font-black text-ink">MV</div>
+          <Avatar size={44} talking={vcTalking} />
           <div className="min-w-0 flex-1 leading-tight">
             <div className="truncate font-display text-[15px] font-bold">{VC_NAME}</div>
             <div className="truncate font-mono text-[10.5px] text-cream/60">
@@ -233,13 +253,13 @@ export function VCScene() {
             <MeetingClock />
           </div>
           <div className="mt-4 flex flex-col items-center text-center">
-            <Avatar />
+            <Avatar talking={vcTalking} />
             <div className="mt-3 font-display text-[24px] font-bold">{VC_NAME}</div>
-            <div className="text-[12px] text-cream/60">General Partner · {VC_FIRM}</div>
-            <div className="mt-1 text-[11px] text-cream/40 italic">"Led 40 seed rounds. Passed on 4,000."</div>
+            <div className="text-[12px] text-cream/60">Partner · {VC_FIRM}</div>
+            <div className="mt-1 text-[11px] text-cream/40 italic">"Backed 30 founders. Said no to 3,000."</div>
           </div>
           <div className="mt-5 rounded-2xl border border-cream/10 bg-ink/60 p-3.5">
-            <div className="mb-2 font-mono text-[9.5px] font-bold tracking-[0.2em] text-cream/45">ON HER SCREEN</div>
+            <div className="mb-2 font-mono text-[9.5px] font-bold tracking-[0.2em] text-cream/45">ON HIS SCREEN</div>
             {[
               ['MRR', money(s.mrr), s.mrr < 1],
               ['Monthly burn', money(s.burn), s.burn > 15 && s.mrr < 2],
@@ -259,7 +279,7 @@ export function VCScene() {
             ))}
           </div>
           <div className="mt-auto pt-4 text-[11px] text-cream/40">
-            {source === 'gemini' ? '● Live: Gemini is playing Margot' : source === 'fallback' ? '● Gemini unavailable — scripted fallback' : '● Scripted AI'}
+            {source === 'gemini' ? '● Live: Gemini is playing Vikram' : source === 'fallback' ? '● Gemini unavailable — scripted fallback' : '● Scripted AI'}
             {visits > 0 && <span className="block">Meeting #{visits + 1}</span>}
           </div>
         </aside>
@@ -271,7 +291,7 @@ export function VCScene() {
               <div className="space-y-3">
                 <div className="shimmer h-4 w-2/3 rounded" />
                 <div className="shimmer h-4 w-1/2 rounded" />
-                <div className="text-[13px] text-cream/50">She's reading your data room…</div>
+                <div className="text-[13px] text-cream/50">He's reading your data room…</div>
               </div>
             )}
             {[...lines, ...(typing ? [{ ...typing, text: tw.shown, typingNow: true }] : [])].map((l) => (
@@ -284,7 +304,7 @@ export function VCScene() {
                     <span key={i} className="h-1.5 w-1.5 animate-bounce rounded-full bg-cream/60" style={{ animationDelay: `${i * 120}ms` }} />
                   ))}
                 </span>
-                Margot is deciding.
+                Vikram is deciding.
               </div>
             )}
             {stage === 'verdict' && verdict && (
@@ -357,7 +377,7 @@ export function VCScene() {
                       }}
                       rows={2}
                       maxLength={400}
-                      placeholder="Answer her. Numbers help. Honesty helps more."
+                      placeholder="Answer him. Numbers help. Honesty helps more."
                       className="min-w-0 flex-1 resize-none rounded-xl border border-cream/15 bg-ink/70 px-4 py-3 text-[14px] text-cream placeholder:text-cream/30 focus:border-gold focus:outline-none"
                     />
                     <div className="flex flex-col gap-2">
@@ -379,7 +399,7 @@ export function VCScene() {
             {(stage === 'talking' || stage === 'loading' || stage === 'deliberating') && (
               <div className="flex h-[52px] items-center justify-between text-[12px] text-cream/40">
                 <span>{stage === 'talking' ? 'Listen…' : 'Waiting…'}</span>
-                {typing && <span>{touch ? 'Tap her words to skip' : 'Space or click to skip'}</span>}
+                {typing && <span>{touch ? 'Tap his words to skip' : 'Space or click to skip'}</span>}
               </div>
             )}
             {stage === 'verdict' && verdict && (
@@ -418,7 +438,7 @@ function DialogueLine({ line, typingNow }: { line: Line; typingNow: boolean }) {
     )
   return (
     <div className="flex gap-3">
-      <div className="mt-1 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gold font-display text-[13px] font-black text-ink">MV</div>
+      <div className="mt-1 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gold font-display text-[13px] font-black text-ink">VS</div>
       <p className={`max-w-[86%] font-display text-[19px] leading-snug text-cream compact:text-[16.5px] ${typingNow ? 'caret' : ''}`}>{line.text}</p>
     </div>
   )

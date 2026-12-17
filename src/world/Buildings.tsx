@@ -116,10 +116,10 @@ function CoffeeShop() {
         <meshStandardMaterial color="#2a1830" />
       </mesh>
       <Text font={FONTS.display} position={[0, 4.72, b.d / 2 + 0.24]} fontSize={0.62} color="#ffe1b0" anchorX="center" anchorY="middle">
-        Runway Roasters
+        Kaapi Katte
       </Text>
       <Text font={FONTS.sans} position={[0, 4.18, b.d / 2 + 0.24]} fontSize={0.17} color="#ff9a6b" anchorX="center" anchorY="middle" letterSpacing={0.35}>
-        COFFEE · ANGELS · WIFI
+        FILTER KAAPI · IDLI VADA · WIFI
       </Text>
       {/* giant rooftop cup */}
       <group position={[3.2, b.h + 0.4, 1]}>
@@ -211,10 +211,10 @@ function Garage() {
         <meshStandardMaterial color="#152227" />
       </mesh>
       <Text font={FONTS.sans} position={[0, 4.85, b.d / 2 + 0.2]} fontSize={0.72} color="#7ff5e6" anchorX="center" anchorY="middle" letterSpacing={0.14} outlineWidth={0.02} outlineColor="#2ee6d0" outlineOpacity={0.5}>
-        THE GARAGE
+        JUGAAD LABS
       </Text>
       <Text font={FONTS.mono} position={[0, 4.32, b.d / 2 + 0.2]} fontSize={0.16} color="#ffd166" anchorX="center" anchorY="middle" letterSpacing={0.3}>
-        CO-WORKING · DAY PASSES · BUILD STUFF
+        CO-WORKING · DAY PASSES · SHIP IT
       </Text>
       {/* bike rack */}
       {[4.2, 4.9, 5.6].map((x) => (
@@ -271,7 +271,7 @@ function VCTower() {
         <meshStandardMaterial color="#1a1f36" metalness={0.5} roughness={0.3} />
       </mesh>
       <Text font={FONTS.display} position={[0, 3.56, b.d / 2 + 2.02]} fontSize={0.3} color="#ffd166" anchorX="center" anchorY="middle" letterSpacing={0.12}>
-        SANDHILL &amp; PARTNERS
+        KAVERI RIDGE CAPITAL
       </Text>
       {/* gold doors */}
       <mesh position={[0, 1.4, b.d / 2 + 0.1]}>
@@ -293,7 +293,7 @@ function VCTower() {
       ))}
       {/* big rooftop logo */}
       <Text font={FONTS.display} position={[0, b.h - 1.6, b.d / 2 + 0.1]} fontSize={1.05} color="#ffd166" anchorX="center" anchorY="middle">
-        S&amp;P
+        KRC
       </Text>
       {/* antenna */}
       <mesh position={[2.5, b.h + 2, -1]}>

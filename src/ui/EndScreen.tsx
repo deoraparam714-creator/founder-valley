@@ -66,19 +66,19 @@ export function EndScreen() {
         </h1>
         <p className="mx-auto mt-5 max-w-lg text-[17px] leading-relaxed text-cream/80">
           {funded && terms
-            ? `${founder?.name} closes ${money(terms.raise)} at a ${millions(terms.preMoney)} pre-money valuation. The wire hits on Thursday. You own ${stats.equity}% of a company that now has ${money(stats.cash)} in the bank.`
+            ? `Kaveri Ridge Capital sends the term sheet. ${founder?.name} closes ${money(terms.raise)} at a ${millions(terms.preMoney)} pre-money valuation, and the money lands on Thursday. You own ${stats.equity}% of a company with ${money(stats.cash)} in the bank. Then you call home, and for once nobody asks about placements.`
             : reason === 'morale'
-              ? `Your cofounder sends a long, kind email on a Sunday night. By Wednesday the Slack is silent. You had ${money(stats.cash)} left — the money was never the problem.`
-              : `Payroll bounces on the 1st. You email your users a thank-you note and archive the repo. ${stats.users > 200 ? `${stats.users.toLocaleString()} people used something you built.` : 'You learned more in these months than in the years before them.'}`}
+              ? `Your co-founder sends a long, kind message on a Sunday night. By Wednesday the team WhatsApp group is silent. You still had ${money(stats.cash)} in the bank. The money was never the problem.`
+              : `Salaries fail on the 1st. You tell the team in person, send your users a thank-you note, and archive the repo. Then comes the hardest call, to your parents. ${stats.users > 200 ? `Still, ${stats.users.toLocaleString('en-IN')} people used something you built.` : 'You learned more in these months than in all your semesters before them.'}`}
         </p>
         <button
           autoFocus
           onClick={toDebrief}
           className={`mt-9 rounded-2xl px-8 py-4 font-display text-[20px] font-bold text-ink transition-transform hover:-translate-y-0.5 ${funded ? 'bg-gold' : 'bg-cream'}`}
         >
-          Hear from the Professor →
+          Hear from Prof. Meera →
         </button>
-        <div className="mt-3 text-[12px] text-cream/45">Every decision you made is about to be reviewed.</div>
+        <div className="mt-3 text-[12px] text-cream/45">Your mentor is about to review every decision you made.</div>
       </div>
     </div>
   )

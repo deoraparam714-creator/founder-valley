@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { aiMode } from '../ai/adapter'
-import { millions, STAT_META } from '../game/format'
+import { millions, money, STAT_META } from '../game/format'
 import { ORIGINS } from '../game/origins'
 import { VISIBLE_KEYS } from '../game/sim'
 import { useGame } from '../game/store'
 import type { Resources } from '../game/types'
+import { VoiceToggle } from './Mentor'
 import { useIsTouch } from './touch'
+import { GoToBar } from './GoToBar'
 
 /** Tweens toward the latest value so every change is visible. */
 function useTweened(value: number, ms = 750) {
@@ -74,7 +76,7 @@ function Stat({ k, value }: { k: keyof Resources; value: number }) {
       } ${danger ? 'anim-pulse-red bg-bad/15' : ''} ${flash === 'up' ? 'bg-good/20' : flash === 'down' ? 'bg-bad/20' : ''}`}
     >
       <span className="truncate font-mono text-[8.5px] font-bold tracking-[0.14em] text-cream/55 md:text-[9.5px] md:tracking-[0.18em]">{meta.short}</span>
-      <span className={`truncate font-mono text-[14px] leading-tight md:text-[17px] font-bold tabular-nums ${danger ? 'text-bad' : 'text-cream'}`}>
+      <span className={`truncate font-mono text-[14px] leading-tight md:text-[14.5px] lg:text-[15.5px] 2xl:text-[17px] font-bold tabular-nums ${danger ? 'text-bad' : 'text-cream'}`}>
         {meta.fmt(tv)}
         {isRunway && <span className="ml-0.5 text-[10px] text-cream/50 md:ml-1 md:text-[11px]">{Number.isFinite(value) ? 'mo' : 'alive'}</span>}
       </span>
@@ -116,11 +118,13 @@ export function HUD() {
   const lastVC = vcHistory[vcHistory.length - 1]
   const objective =
     lastVC?.outcome === 'maybe'
-      ? 'Margot said "come back." Grow MRR, then return to Sandhill & Partners.'
+      ? 'Vikram said "come back." Grow MRR, then return to Kaveri Ridge Capital.'
       : lastVC?.outcome === 'pass'
-        ? 'Margot passed. Fix what she flagged — then try again.'
-        : stats.runway < 3
-          ? 'Runway is critical. Find revenue or pitch Sandhill & Partners — now.'
+        ? 'Vikram passed. Fix what he flagged, then try again.'
+        : !lastVC && stats.mrr >= 4
+          ? `Your MRR is ${money(stats.mrr)}. That is pitchable: Vikram at Kaveri Ridge Capital will take the meeting.`
+          : stats.runway < 3
+          ? 'Runway is critical. Find revenue or pitch Kaveri Ridge Capital, now.'
           : `Close a seed round above ${millions(start.valuation)} before your runway hits zero.`
 
   return (
@@ -159,41 +163,18 @@ export function HUD() {
             <span className="mr-2 font-mono text-[10px] font-bold tracking-[0.2em] text-gold">OBJECTIVE</span>
             {objective}
           </div>
+          <div className="flex shrink-0 flex-col items-end gap-2">
+          <VoiceToggle />
           <div
             className={`glass shrink-0 rounded-full px-3 py-1.5 font-mono text-[10px] font-bold tracking-[0.15em] whitespace-nowrap ${aiMode.live ? 'text-teal' : 'text-cream/60'}`}
             title={aiMode.live ? 'Gemini is generating market events, VC questions and the debrief.' : 'Running on scripted AI. Add VITE_GEMINI_KEY to .env.local for live generation.'}
           >
             ● {aiMode.label.toUpperCase()}
           </div>
-        </div>
-      )}
-      {phase === 'street' && touch && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-4 flex justify-center px-3">
-          <div className="glass rounded-full px-4 py-2 text-center text-[12px] text-cream/75">
-            Drag anywhere to walk · push far to hurry · walk into a glowing door
           </div>
         </div>
       )}
-      {phase === 'street' && !touch && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-5 flex justify-center">
-          <div className="glass flex items-center gap-4 rounded-full px-5 py-2 text-[12px] text-cream/75">
-            <span className="flex items-center gap-1.5">
-              {['W', 'A', 'S', 'D'].map((c) => (
-                <kbd key={c} className="rounded-md border border-cream/20 bg-cream/10 px-1.5 py-0.5 font-mono text-[11px] font-bold text-cream">
-                  {c}
-                </kbd>
-              ))}
-              <span className="ml-1">walk</span>
-            </span>
-            <span className="h-3 w-px bg-cream/20" />
-            <span>
-              <kbd className="rounded-md border border-cream/20 bg-cream/10 px-1.5 py-0.5 font-mono text-[11px] font-bold text-cream">SHIFT</kbd> hurry
-            </span>
-            <span className="h-3 w-px bg-cream/20" />
-            <span>Walk into a glowing door to enter</span>
-          </div>
-        </div>
-      )}
+      {phase === 'street' && <GoToBar touch={touch} />}
     </div>
   )
 }
