@@ -36,6 +36,41 @@ function reply(status: number, body: unknown, headers: Record<string, string> = 
 
 // ────────────────────────────────────────────────────────────── Gemini
 
+/** Gemini's own error code (e.g. 404 NOT_FOUND). Safe to show: it never contains the key. */
+export class GeminiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+  ) {
+    super(`Gemini HTTP ${status} ${code}`)
+    this.name = 'GeminiError'
+  }
+}
+
+async function errorStatus(res: Response): Promise<string> {
+  try {
+    const j: any = await res.json()
+    const s = String(j?.error?.status ?? '')
+    return /^[A-Z_]{3,40}$/.test(s) ? s : ''
+  } catch {
+    return ''
+  }
+}
+
+/** Models this key can call that can generate text, for the setup check. */
+async function listModels(env: Env): Promise<{ ok: boolean; status?: number; code?: string; models?: string[] }> {
+  const base = (env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/$/, '')
+  const res = await fetch(`${base}/v1beta/models?pageSize=200`, { headers: { 'x-goog-api-key': env.GEMINI_API_KEY!.trim() } })
+  if (!res.ok) return { ok: false, status: res.status, code: await errorStatus(res) }
+  const j: any = await res.json()
+  const models = (j?.models ?? [])
+    .filter((m: any) => (m?.supportedGenerationMethods ?? []).includes('generateContent'))
+    .map((m: any) => String(m.name ?? '').replace(/^models\//, ''))
+    .filter((n: string) => /^gemini-[\w.-]+$/.test(n))
+    .slice(0, 60)
+  return { ok: true, models }
+}
+
 export function geminiCall(env: Env): ModelCall {
   const key = env.GEMINI_API_KEY!.trim()
   const model = (env.GEMINI_MODEL || DEFAULT_MODEL).trim()
@@ -60,7 +95,7 @@ export function geminiCall(env: Env): ModelCall {
           generationConfig,
         }),
       })
-      if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`)
+      if (!res.ok) throw new GeminiError(res.status, await errorStatus(res))
       const json: any = await res.json()
       const text: string | undefined = json?.candidates?.[0]?.content?.parts?.map((p: any) => p?.text ?? '').join('')
       if (!text) throw new Error(`Gemini returned no text (${json?.candidates?.[0]?.finishReason ?? json?.promptFeedback?.blockReason ?? 'unknown'})`)
@@ -188,7 +223,21 @@ export async function handleAI(req: Request, env: Env): Promise<Response> {
   const live = !!env.GEMINI_API_KEY?.trim()
 
   // The game asks once at startup whether live AI is switched on.
-  if (req.method === 'GET') return reply(200, { live, model: live ? (env.GEMINI_MODEL || DEFAULT_MODEL).trim() : null })
+  if (req.method === 'GET') {
+    const model = live ? (env.GEMINI_MODEL || DEFAULT_MODEL).trim() : null
+    // Setup check: /api/ai?check=1 asks Google which models this key can use (rate-limited, costs nothing).
+    if (live && new URL(req.url).searchParams.has('check')) {
+      const who = await visitorId(req, env)
+      const ok = await withinLimits(env, [{ key: `fv:check:${who}:${new Date().toISOString().slice(0, 16)}`, limit: 5, ttl: 120 }]).catch(() => false)
+      if (!ok) return reply(429, { error: 'rate limited' })
+      try {
+        return reply(200, { live, model, check: await listModels(env) })
+      } catch {
+        return reply(200, { live, model, check: { ok: false } })
+      }
+    }
+    return reply(200, { live, model })
+  }
   if (req.method !== 'POST') return reply(405, { error: 'method' }, { allow: 'GET, POST' })
   if (!sameSite(req, env)) return reply(403, { error: 'origin' })
   if (!live) return reply(503, { error: 'not configured' })
@@ -230,6 +279,7 @@ export async function handleAI(req: Request, env: Env): Promise<Response> {
     if (err instanceof RefusedIdea) return reply(422, { error: 'refused' })
     const timedOut = err instanceof Error && err.name === 'AbortError'
     console.warn(`[ai] ${request.surface} failed:`, timedOut ? 'timeout' : err instanceof Error ? err.message : err)
-    return reply(timedOut ? 504 : 502, { error: timedOut ? 'timeout' : 'upstream' })
+    const detail = err instanceof GeminiError ? `gemini ${err.status}${err.code ? ' ' + err.code : ''}` : undefined
+    return reply(timedOut ? 504 : 502, { error: timedOut ? 'timeout' : 'upstream', ...(detail ? { detail } : {}) })
   }
 }
