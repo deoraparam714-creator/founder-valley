@@ -1,3 +1,4 @@
+import { CARDS_CH2 } from './cards2'
 import type { DecisionCard, VenueId } from './types'
 
 /**
@@ -486,5 +487,9 @@ export const CARDS: DecisionCard[] = [
   },
 ]
 
-export const VENUE_CARDS = (v: VenueId) => CARDS.filter((c) => c.venue === v)
-export const cardById = (id: string) => CARDS.find((c) => c.id === id)!
+export const VENUE_CARDS = (v: VenueId, chapter: 1 | 2 = 1) =>
+  (chapter === 2 ? CARDS_CH2 : CARDS).filter((c) => c.venue === v)
+export const cardById = (id: string) => CARDS.find((c) => c.id === id) ?? CARDS_CH2.find((c) => c.id === id)!
+/** The next unseen card at a venue for this chapter. */
+export const nextCard = (v: VenueId, seen: string[], chapter: 1 | 2 = 1) =>
+  VENUE_CARDS(v, chapter).find((c) => !seen.includes(c.id))

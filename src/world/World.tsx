@@ -1,57 +1,31 @@
-import { useFrame } from '@react-three/fiber'
-import { useRef } from 'react'
-import * as THREE from 'three'
+import { useGame } from '../game/store'
+import { Atmosphere } from './Atmosphere'
 import { Buildings } from './Buildings'
 import { CameraRig } from './CameraRig'
-import { PALETTE } from './layout'
-import { Props } from './Props'
+import { HomeInterior } from './HomeInterior'
+import { HomePlot } from './HomePlot'
+import { BUS_STOP } from './layout'
 import { NPCs } from './NPCs'
 import { Player } from './Player'
-import { player } from './playerState'
-import { SkyDome, Skyline } from './Sky'
+import { Props } from './Props'
+import { Skyline } from './Sky'
 import { Street } from './Street'
+import { BusStop, Traffic } from './Traffic'
 
-/** Warm low sun from the west; its shadow frustum follows the player. */
-function SunLight() {
-  const light = useRef<THREE.DirectionalLight>(null!)
-  useFrame(() => {
-    const l = light.current
-    l.position.set(player.pos.x - 22, 26, player.pos.z + 16)
-    l.target.position.set(player.pos.x, 0, player.pos.z - 4)
-    l.target.updateMatrixWorld()
-  })
-  return (
-    <directionalLight
-      ref={light}
-      color="#ffb27a"
-      intensity={2.4}
-      castShadow
-      shadow-mapSize={[2048, 2048]}
-      shadow-camera-left={-34}
-      shadow-camera-right={34}
-      shadow-camera-top={30}
-      shadow-camera-bottom={-22}
-      shadow-camera-near={1}
-      shadow-camera-far={90}
-      shadow-bias={-0.0006}
-      shadow-normalBias={0.03}
-    />
-  )
-}
-
+/** The street by day/evening, or the founder's home at night (the interior replaces the street entirely). */
 export function World() {
+  const atHome = useGame((s) => s.phase === 'home')
+  if (atHome) return <HomeInterior />
   return (
     <>
-      <color attach="background" args={[PALETTE.skyHorizon]} />
-      <fog attach="fog" args={[PALETTE.fog, 38, 170]} />
-      <hemisphereLight args={['#ffd6b8', '#40305a', 0.85]} />
-      <ambientLight color="#8a6ab0" intensity={0.25} />
-      <SunLight />
-      <SkyDome />
+      <Atmosphere />
       <Skyline />
       <Street />
       <Buildings />
       <Props />
+      <BusStop position={[BUS_STOP.x, 0, BUS_STOP.z]} />
+      <Traffic />
+      <HomePlot />
       <NPCs />
       <Player />
       <CameraRig />

@@ -14,6 +14,8 @@ import { TouchStick } from './ui/TouchStick'
 import { VCScene } from './ui/VCScene'
 import { VenueModal } from './ui/VenueModal'
 import { MentorNews, StreetIntro } from './ui/Mentor'
+import { HomeScreen, MorningReveal } from './ui/HomeScreen'
+import { dprFor, PostFX, useGraphics } from './world/graphics'
 import type { Controls } from './world/Player'
 import { World } from './world/World'
 
@@ -22,6 +24,8 @@ const WEBGL = hasWebGL()
 export default function App() {
   const phase = useGame((s) => s.phase)
   const touch = useIsTouch()
+  const quality = useGraphics((s) => s.quality)
+  const morning = useGame((s) => s.morning)
   const map = useMemo<KeyboardControlsEntry<Controls>[]>(
     () => [
       { name: 'forward', keys: ['KeyW', 'ArrowUp'] },
@@ -41,22 +45,25 @@ export default function App() {
       <div className="relative h-full w-full select-none">
         <Canvas
           shadows="percentage"
-          dpr={[1, 2]}
+          dpr={dprFor(quality)}
           camera={{ fov: 50, near: 0.1, far: 1000, position: [0, 8, 24] }}
           gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}
           className="!absolute inset-0"
         >
           <Suspense fallback={null}>
             <World />
+            <PostFX />
           </Suspense>
         </Canvas>
         <div className="vignette pointer-events-none absolute inset-0" />
-        {phase === 'street' && touch && <TouchStick />}
+        {phase === 'street' && touch && !morning && <TouchStick />}
         {inRun && <HUD />}
         {phase === 'venue' && <VenueModal />}
         {phase === 'vc' && <VCScene />}
         {inRun && <MentorNews />}
-        {phase === 'street' && <StreetIntro />}
+        {phase === 'street' && !morning && <StreetIntro />}
+        {phase === 'home' && <HomeScreen />}
+        {phase === 'street' && morning && <MorningReveal />}
         {phase === 'title' && <Title />}
         {phase === 'ending' && <EndScreen />}
         {phase === 'debrief' && <Debrief />}

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { CARDS } from '../game/cards'
+import { VENUE_CARDS } from '../game/cards'
+import { TIERS } from '../game/life'
 import { useGame } from '../game/store'
 import { VENUES } from '../game/venues'
-import { DOORS } from '../world/layout'
+import { DOORS, HOME_DOOR } from '../world/layout'
 import { goTo, player } from '../world/playerState'
 
 /**
@@ -10,6 +11,9 @@ import { goTo, player } from '../world/playerState'
  * Mostly for tablets and phones, where steering a joystick across the whole block is a chore.
  */
 const SHORT: Record<string, string> = { vc: 'Kaveri Ridge' }
+/** Phone labels: four buttons have to fit across a portrait screen. */
+const TINY: Record<string, string> = { home: 'Home', coffee: 'Kaapi', cowork: 'Jugaad', vc: 'Kaveri' }
+const HOME = { venue: 'home' as const, ...HOME_DOOR }
 
 export function GoToBar({ touch }: { touch: boolean }) {
   const [x, setX] = useState(player.pos.x)
@@ -17,10 +21,17 @@ export function GoToBar({ touch }: { touch: boolean }) {
   const seen = useGame((s) => s.seen)
   const mrr = useGame((s) => s.stats.mrr)
   const runway = useGame((s) => s.stats.runway)
-  const left = (v: string) => CARDS.filter((c) => c.venue === v && !seen.includes(c.id)).length
+  const chapter = useGame((s) => s.chapter)
+  const time = useGame((s) => s.life.time)
+  const tier = useGame((s) => s.life.tier)
+  const canEnter = useGame((s) => s.canEnter)
+  const left = (v: 'coffee' | 'cowork' | 'vc') => VENUE_CARDS(v, chapter).filter((c) => !seen.includes(c.id)).length
   const streetDone = left('coffee') + left('cowork') === 0
+  const evening = time === 'evening'
   // nudge toward the pitch when the numbers (or the clock) say it's time
-  const pitchNow = mrr >= 4 || runway < 3 || streetDone
+  const pitchNow = chapter === 1 && !evening && (mrr >= 4 || runway < 3 || streetDone)
+  const homeOpen = canEnter('home') === true
+  const ride = TIERS[tier].ride
   useEffect(() => {
     const id = setInterval(() => {
       setX(player.pos.x)
@@ -32,16 +43,25 @@ export function GoToBar({ touch }: { touch: boolean }) {
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-3 z-20 flex flex-col items-center gap-2 px-3 md:bottom-5">
       <div className="pointer-events-auto flex max-w-full gap-1.5 rounded-2xl glass p-1.5">
-        {DOORS.map((d) => {
-          const v = VENUES[d.venue as keyof typeof VENUES]
+        {[HOME, ...DOORS].map((d) => {
+          const isHome = d.venue === 'home'
+          const v = isHome ? { name: 'Home', color: '#9ae6b4' } : VENUES[d.venue as keyof typeof VENUES]
           const dx = d.x - x
           const here = Math.abs(dx) < 2.5
           const going = target === d.venue
-          const n = left(d.venue)
           const isVC = d.venue === 'vc'
-          const sub = isVC ? (pitchNow ? 'pitch now' : 'pitch') : n ? `${n} left` : 'done'
-          const glow = isVC && pitchNow && !going
-          const dim = !isVC && n === 0 && !going
+          const n = isHome ? 0 : left(d.venue as 'coffee' | 'cowork' | 'vc')
+          const sub = isHome
+            ? evening
+              ? ride === 'bus' ? 'walk home' : 'ride home'
+              : homeOpen ? 'day off' : 'later'
+            : evening
+              ? 'closed'
+              : isVC && chapter === 1
+                ? pitchNow ? 'pitch now' : 'pitch'
+                : n ? `${n} left` : 'done'
+          const glow = !going && ((isVC && pitchNow) || (isHome && evening))
+          const dim = !going && (isHome ? !homeOpen : evening || (!(isVC && chapter === 1) && n === 0))
           return (
             <button
               key={d.venue}
@@ -58,7 +78,8 @@ export function GoToBar({ touch }: { touch: boolean }) {
                 {here ? '↑' : dx < 0 ? '←' : '→'}
               </span>
               <span className="min-w-0 leading-tight">
-                <span className="block truncate">{SHORT[d.venue] ?? v.name}</span>
+                <span className="block truncate compact:hidden">{SHORT[d.venue] ?? v.name}</span>
+                <span className="hidden truncate compact:block">{TINY[d.venue]}</span>
                 <span className={`block font-mono text-[9.5px] tracking-[0.1em] uppercase ${going ? 'text-ink/60' : glow ? 'text-gold' : 'text-cream/50'}`}>{sub}</span>
               </span>
             </button>
@@ -66,7 +87,11 @@ export function GoToBar({ touch }: { touch: boolean }) {
         })}
       </div>
       <div className="text-center text-[11px] text-cream/60 [text-shadow:0_1px_6px_rgba(27,21,48,0.9)]">
-        {touch ? 'Drag anywhere to walk, or tap a place to go there' : 'W A S D to walk, Shift to hurry, or click a place to go there'}
+        {evening
+          ? 'The day is done. Head home.'
+          : touch
+            ? 'Drag anywhere to walk, or tap a place to go there'
+            : 'W A S D to walk, Shift to hurry, V to switch camera, or click a place'}
       </div>
     </div>
   )

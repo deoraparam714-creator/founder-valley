@@ -2,7 +2,10 @@ import { create } from 'zustand'
 import { ai, type AISource } from '../ai/adapter'
 import type { GameContext } from '../ai/context'
 import type { FinalVerdict } from '../ai/vcRules'
-import { CARDS, cardById } from './cards'
+import { cardById, nextCard } from './cards'
+import { EVENINGS } from './evening'
+import { initialLife, overnight, type Life, type LifeMeters, type Tier } from './life'
+import { addLife, lifeFromDecision, lifePitch } from './lifeRules'
 import { applyEffect, derive, diffVisible, initialStats, isLost, tickMonths, termsFor } from './sim'
 import type {
   Debrief,
@@ -17,7 +20,18 @@ import type {
   VenueId,
 } from './types'
 
-export type Phase = 'title' | 'street' | 'venue' | 'vc' | 'ending' | 'debrief'
+export type Phase = 'title' | 'street' | 'venue' | 'vc' | 'home' | 'ending' | 'debrief'
+
+export interface HomeActivityResult {
+  id: string
+  result: { lifeDelta: Partial<LifeMeters>; statsDelta: Partial<Resources> }
+}
+
+/** A short street-level message (closed doors, nudges). */
+export interface Toast {
+  id: number
+  text: string
+}
 
 export interface CardResult {
   optionId: string
@@ -59,6 +73,19 @@ interface GameState {
   debrief: { data: Debrief; source: AISource } | null
   transition: number // increments to trigger a fade
 
+  // ---- Life mode ----
+  life: Life
+  chapter: 1 | 2
+  /** nights slept in chapter 2 (the finale comes after the fourth) */
+  ch2Nights: number
+  homeActivity: HomeActivityResult | null
+  morning: null | { from: Tier; to: Tier; day: number; villaDone?: boolean }
+  /** last life change from a work decision, for the result screen */
+  lifePulse: { id: number; delta: Partial<LifeMeters> }
+  toast: Toast | null
+  /** true once the chapter-2 finale ending is showing */
+  epilogue: boolean
+
   startRun: (f: Founder) => void
   enterVenue: (v: VenueId) => void
   choose: (optionId: string) => void
@@ -70,6 +97,14 @@ interface GameState {
   setDebrief: (d: { data: Debrief; source: AISource }) => void
   dismissWire: () => void
   playAgain: (sameFounder: boolean) => void
+  enterHome: () => void
+  doEvening: (id: string) => void
+  sleep: () => void
+  dismissMorning: () => void
+  startChapter2: () => void
+  showToast: (text: string) => void
+  /** venues with work left today, for the go-to bar and door logic */
+  canEnter: (v: VenueId | 'home') => true | string
   ctx: () => GameContext
 }
 
@@ -107,6 +142,14 @@ export const useGame = create<GameState>((set, get) => ({
   terms: null,
   debrief: null,
   transition: 0,
+  life: initialLife('student'),
+  chapter: 1,
+  ch2Nights: 0,
+  homeActivity: null,
+  morning: null,
+  lifePulse: { id: 0, delta: {} },
+  toast: null,
+  epilogue: false,
 
   ctx: () => {
     const s = get()
@@ -119,11 +162,13 @@ export const useGame = create<GameState>((set, get) => ({
       log: s.log,
       cumNetBurn: s.cumNetBurn,
       vcHistory: s.vcHistory,
-      pitchMod: s.pitchMod,
+      pitchMod: s.pitchMod + lifePitch(s.life),
       endReason: s.endReason,
       terms: s.terms,
       vcAnswers: s.vcAnswers,
       usedEvents: s.usedEvents,
+      life: s.life,
+      chapter: s.chapter,
     }
   },
 
@@ -154,18 +199,26 @@ export const useGame = create<GameState>((set, get) => ({
       terms: null,
       debrief: null,
       transition: get().transition + 1,
+      life: initialLife(founder.origin),
+      chapter: 1,
+      ch2Nights: 0,
+      homeActivity: null,
+      morning: null,
+      toast: null,
+      epilogue: false,
     })
   },
 
   enterVenue: (v) => {
     const s = get()
     if (s.phase !== 'street') return
-    const next = CARDS.find((c) => c.venue === v && !s.seen.includes(c.id))
-    if (v === 'vc' && !next) {
-      set({ phase: 'vc', venue: v, cardId: null, cardResult: null, vcAnswers: [], transition: s.transition + 1 })
+    const life = { ...s.life, time: 'day' as const }
+    const next = nextCard(v, s.seen, s.chapter)
+    if (v === 'vc' && !next && s.chapter === 1) {
+      set({ phase: 'vc', venue: v, cardId: null, cardResult: null, vcAnswers: [], transition: s.transition + 1, life })
       return
     }
-    set({ phase: 'venue', venue: v, cardId: next?.id ?? null, cardResult: null, transition: s.transition + 1 })
+    set({ phase: 'venue', venue: v, cardId: next?.id ?? null, cardResult: null, transition: s.transition + 1, life })
   },
 
   choose: (optionId) => {
@@ -185,7 +238,11 @@ export const useGame = create<GameState>((set, get) => ({
         t = tickMonths(t, 1)
       }
     }
-    const delta = diffVisible(before, after)
+    // The work spills into your life: team mood, reputation, long grinds, money fear.
+    const lifeDelta = lifeFromDecision(diffVisible(before, after), opt.life, months, after.runway)
+    let afterLife = after
+    if (s.life.functional < 30) afterLife = applyEffect(after, { add: { morale: -2 } }) // running on fumes
+    const delta2 = diffVisible(before, afterLife)
     const entry: DecisionLogEntry = {
       month: s.month,
       venue: card.venue,
@@ -194,19 +251,21 @@ export const useGame = create<GameState>((set, get) => ({
       optionLabel: opt.label,
       tags: opt.tags ?? [],
       before,
-      after,
+      after: afterLife,
     }
     set({
-      stats: after,
+      stats: afterLife,
+      life: addLife(s.life, lifeDelta),
+      lifePulse: { id: ++pulseId, delta: lifeDelta },
       month: s.month + months,
       cumNetBurn: s.cumNetBurn + burned,
       log: [...s.log, entry],
       seen: [...s.seen, card.id],
-      cardResult: { optionId, outcome: opt.outcome, delta, months },
-      pendingEnd: isLost(after),
+      cardResult: { optionId, outcome: opt.outcome, delta: delta2, months },
+      pendingEnd: isLost(afterLife),
       pitchMod: s.pitchMod + (opt.pitchMod ?? 0),
       decisionsSinceEvent: s.decisionsSinceEvent + (card.venue === 'vc' ? 0 : 1),
-      hudPulse: { id: ++pulseId, delta },
+      hudPulse: { id: ++pulseId, delta: delta2 },
     })
   },
 
@@ -216,12 +275,21 @@ export const useGame = create<GameState>((set, get) => ({
       set({ phase: 'ending', endReason: s.pendingEnd, transition: s.transition + 1 })
       return
     }
-    // VC lobby card resolved → straight into the partner meeting.
-    if (s.venue === 'vc' && s.cardResult) {
+    // VC lobby card resolved → straight into the partner meeting (chapter 1 only).
+    if (s.venue === 'vc' && s.cardResult && s.chapter === 1) {
       set({ phase: 'vc', cardId: null, cardResult: null, vcAnswers: [], transition: s.transition + 1 })
       return
     }
-    set({ phase: 'street', venue: null, cardId: null, cardResult: null, transition: s.transition + 1 })
+    // An empty visit (nothing on the calendar) doesn't end the day.
+    const worked = !!s.cardResult
+    set({
+      phase: 'street',
+      venue: null,
+      cardId: null,
+      cardResult: null,
+      transition: s.transition + 1,
+      life: { ...s.life, time: worked ? 'evening' : s.life.time === 'day' ? 'morning' : s.life.time },
+    })
     if (s.decisionsSinceEvent >= 2) {
       set({ decisionsSinceEvent: 0 })
       void fireMarketEvent()
@@ -266,7 +334,15 @@ export const useGame = create<GameState>((set, get) => ({
       before,
       after,
     }
+    const pitchLife: Partial<LifeMeters> =
+      verdict.outcome === 'fund'
+        ? { emotional: 18, social: 14 }
+        : verdict.outcome === 'maybe'
+          ? { emotional: -4 }
+          : { emotional: -10, social: -3 }
     set({
+      life: addLife(s.life, pitchLife),
+      lifePulse: { id: ++pulseId, delta: pitchLife },
       stats: after,
       vcAnswers: answers,
       vcHistory: history,
@@ -286,12 +362,112 @@ export const useGame = create<GameState>((set, get) => ({
       set({ phase: 'ending', endReason: s.pendingEnd, transition: s.transition + 1 })
       return
     }
-    set({ phase: 'street', venue: null, transition: s.transition + 1 })
+    set({ phase: 'street', venue: null, transition: s.transition + 1, life: { ...s.life, time: 'evening' } })
   },
 
   toDebrief: () => set({ phase: 'debrief' }),
   setDebrief: (d) => set({ debrief: d }),
   dismissWire: () => set({ wire: null }),
+
+  canEnter: (v) => {
+    const s = get()
+    const t = s.life.time
+    if (v === 'home') {
+      if (t === 'evening') return true
+      return anyWorkLeft(s) ? 'You only just left home. The day is waiting.' : true
+    }
+    if (t === 'evening') return 'Closed for the night. Head home.'
+    if (s.chapter === 2 && !nextCard(v, s.seen, 2)) return 'Nothing on your calendar here today.'
+    return true
+  },
+
+  showToast: (text) => set({ toast: { id: ++pulseId, text } }),
+
+  enterHome: () => {
+    const s = get()
+    if (s.phase !== 'street') return
+    set({ phase: 'home', homeActivity: null, life: { ...s.life, time: 'night' }, transition: s.transition + 1 })
+  },
+
+  doEvening: (id) => {
+    const s = get()
+    if (s.phase !== 'home' || s.homeActivity) return
+    const a = EVENINGS.find((e) => e.id === id)
+    if (!a) return
+    const life = addLife(s.life, a.life)
+    life.smokes = s.life.smokes + (a.smoke ? 1 : 0)
+    life.evenings = [...s.life.evenings, a.id]
+    const add = a.stats ?? {}
+    const before = s.stats
+    const after = applyEffect(before, { add })
+    const statsDelta = diffVisible(before, after)
+    set({
+      life,
+      stats: after,
+      homeActivity: { id, result: { lifeDelta: a.life, statsDelta } },
+      lifePulse: { id: ++pulseId, delta: a.life },
+      hudPulse: { id: ++pulseId, delta: statsDelta },
+    })
+  },
+
+  sleep: () => {
+    const s = get()
+    if (s.phase !== 'home') return
+    const st = s.stats
+    const life = overnight(s.life, {
+      origin: s.founder?.origin ?? 'student',
+      mrr: st.mrr,
+      funded: !!s.terms,
+      runway: st.runway,
+      chapter: s.chapter,
+    })
+    const ch2Nights = s.chapter === 2 ? s.ch2Nights + 1 : 0
+    const base = {
+      life,
+      ch2Nights,
+      homeActivity: null,
+      transition: s.transition + 1,
+      morning: life.lastChange
+        ? { ...life.lastChange }
+        : s.life.homeBuild < 1 && life.homeBuild >= 1
+          ? { from: life.tier, to: life.tier, day: life.day, villaDone: true }
+          : null,
+    }
+    if (life.functional <= 0 || life.emotional <= 0) {
+      set({ ...base, phase: 'ending', endReason: 'burnout', morning: null })
+      return
+    }
+    if (s.chapter === 2 && ch2Nights >= 4) {
+      set({ ...base, phase: 'ending', endReason: 'funded', epilogue: true, morning: null })
+      return
+    }
+    const lost = isLost(st)
+    if (lost) {
+      set({ ...base, phase: 'ending', endReason: lost, morning: null })
+      return
+    }
+    set({ ...base, phase: 'street' })
+  },
+
+  dismissMorning: () => set({ morning: null }),
+
+  startChapter2: () => {
+    const s = get()
+    set({
+      phase: 'street',
+      chapter: 2,
+      ch2Nights: 0,
+      endReason: null,
+      pendingEnd: null,
+      venue: null,
+      cardId: null,
+      cardResult: null,
+      epilogue: false,
+      life: { ...s.life, time: 'evening' },
+      transition: s.transition + 1,
+    })
+    get().showToast('The money has landed. Go home and tell someone.')
+  },
 
   playAgain: (same) => {
     const f = get().founder
@@ -342,3 +518,9 @@ async function fireMarketEvent() {
 }
 
 export { termsFor }
+
+/** Is there anything left to do today at any venue? */
+function anyWorkLeft(s: { chapter: 1 | 2; seen: string[] }) {
+  if (s.chapter === 1) return true // the VC is always there to pitch
+  return (['coffee', 'cowork', 'vc'] as const).some((v) => !!nextCard(v, s.seen, 2))
+}

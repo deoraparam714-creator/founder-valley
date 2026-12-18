@@ -1,3 +1,4 @@
+import type { Life } from '../game/life'
 import type { DecisionLogEntry, EndReason, Founder, FundingTerms, Stats, VCAnswer } from '../game/types'
 import { burnMultiple } from '../game/sim'
 import { ORIGINS } from '../game/origins'
@@ -17,6 +18,9 @@ export interface GameContext {
   terms: FundingTerms | null
   vcAnswers: VCAnswer[]
   usedEvents: string[]
+  /** the founder's own life (Life mode) */
+  life?: Life
+  chapter?: 1 | 2
 }
 
 /** MRR as it stood `n` months ago, reconstructed from the decision log. */
@@ -66,5 +70,16 @@ export function promptSnapshot(ctx: GameContext) {
       usersBefore: e.before.users,
     })),
     vcMeetings: ctx.vcHistory,
+    founderLife: ctx.life
+      ? {
+          social: Math.round(ctx.life.social),
+          functional: Math.round(ctx.life.functional),
+          emotional: Math.round(ctx.life.emotional),
+          lifestyleTier: ctx.life.tier,
+          cigarettesAsEveningActivity: ctx.life.smokes,
+          eveningsSpent: ctx.life.evenings,
+          daysLived: ctx.life.day,
+        }
+      : undefined,
   }
 }

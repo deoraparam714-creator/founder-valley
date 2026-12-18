@@ -1,12 +1,16 @@
-import { RoundedBox, useKeyboardControls } from '@react-three/drei'
+import { useKeyboardControls } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { create } from 'zustand'
+import { TIERS, wellbeing, type RideKind } from '../game/life'
 import { useGame } from '../game/store'
-import { ORIGINS } from '../game/origins'
-import { BOUNDS, DOORS, OBSTACLES } from './layout'
+import type { VenueId } from '../game/types'
+import { FounderModel, type FounderMotion } from './FounderModel'
+import { BOUNDS, DOORS, HOME_DOOR, OBSTACLES, RIDE_Z, SPAWN } from './layout'
 import { player, resetPlayer, stick } from './playerState'
+import { usePOV } from './pov'
+import { SEAT, Vehicle } from './Vehicles'
 
 export type Controls = 'forward' | 'back' | 'left' | 'right' | 'sprint'
 
@@ -18,11 +22,17 @@ export const useFx = create<{ fade: boolean; setFade: (v: boolean) => void }>((s
 
 const WALK = 5.2
 const RUN = 8.4
+const TURN = 2.3 // rad/s, first-person turning
+const RIDE_MAX: Record<Exclude<RideKind, 'bus'>, number> = { scooter: 11, bike: 13, suv: 15, luxury: 17 }
+const RIDE_ACCEL = 8
 const NPC_SPOTS = [
   { x: -12.2, z: -2.6 },
   { x: 3.6, z: -1.6 },
   { x: 12.6, z: -2.2 },
 ]
+/** Every door the player can walk into: the three venues and home. */
+const ALL_DOORS: { venue: VenueId | 'home'; x: number; z: number }[] = [...DOORS, { venue: 'home', ...HOME_DOOR }]
+const COLLIDERS = [...OBSTACLES, ...NPC_SPOTS.map((n) => ({ ...n, r: 0.55 }))]
 
 function angleLerp(a: number, b: number, t: number) {
   let d = b - a
@@ -31,32 +41,53 @@ function angleLerp(a: number, b: number, t: number) {
   return a + d * t
 }
 
+const tmpDir = new THREE.Vector3()
+const tmpTarget = new THREE.Vector3()
+
+function rideKindFor(tier: number): Exclude<RideKind, 'bus'> | null {
+  const r = TIERS[tier]?.ride
+  return r && r !== 'bus' ? r : null
+}
+
 export function Player() {
   const root = useRef<THREE.Group>(null!)
-  const body = useRef<THREE.Group>(null!)
-  const armL = useRef<THREE.Group>(null!)
-  const armR = useRef<THREE.Group>(null!)
-  const legL = useRef<THREE.Group>(null!)
-  const legR = useRef<THREE.Group>(null!)
+  const rider = useRef<THREE.Group>(null!)
+  const vehicle = useRef<THREE.Group>(null!)
   const shadow = useRef<THREE.Mesh>(null!)
   const puffs = useRef<THREE.Group>(null!)
+  const motion = useRef<FounderMotion>({ speed: 0, running: false, riding: null })
+  const vehMotion = useRef({ speed: 0 })
   const phaseT = useRef(0)
   const lastStep = useRef(0)
   const puffIdx = useRef(0)
   const [, get] = useKeyboardControls<Controls>()
   const founder = useGame((s) => s.founder)
   const phase = useGame((s) => s.phase)
-  const origin = ORIGINS[founder?.origin ?? 'student']
+  const tier = useGame((s) => s.life.tier)
+  const wb = useGame((s) => Math.round(wellbeing(s.life) * 20) / 20)
+  const pov = usePOV((s) => s.pov)
+  const rideKind = rideKindFor(tier)
 
-  // Reset on new run; reposition in front of the door when coming back out.
-  const prevPhase = useRef(phase)
+  // Reset on a new run; stand outside the right door when coming back out.
+  // (The street unmounts while you're at home, so a fresh mount after walking in the gate means: new morning.)
+  const prevPhase = useRef(player.entering?.venue === 'home' ? 'home' : phase)
   useEffect(() => {
     const prev = prevPhase.current
     prevPhase.current = phase
-    if (phase === 'street' && (prev === 'title' || prev === 'debrief')) resetPlayer()
-    if (phase === 'street' && (prev === 'venue' || prev === 'vc')) {
-      const venue = useGame.getState().venue ?? player.entering?.venue
-      const door = DOORS.find((d) => d.venue === (player.entering?.venue ?? venue))
+    if (phase === 'title') resetPlayer()
+    if (phase !== 'street') return
+    if (prev === phase && !player.entering) return
+    if (prev === 'title' || prev === 'debrief') {
+      resetPlayer()
+      player.doorCooldown = 'home'
+    } else if (prev === 'home') {
+      // a new morning, outside the gate
+      resetPlayer()
+      player.pos.set(SPAWN.x, 0, SPAWN.z)
+      player.doorCooldown = 'home'
+    } else if (prev === 'venue' || prev === 'vc' || prev === 'ending') {
+      const venue = player.entering?.venue ?? useGame.getState().venue
+      const door = ALL_DOORS.find((d) => d.venue === venue)
       if (door) {
         player.pos.set(door.x, 0, door.z + 2.4)
         player.heading = 0
@@ -64,36 +95,110 @@ export function Player() {
         player.doorCooldown = door.venue
       }
       player.entering = null
+      player.ride = null
     }
-    if (phase === 'title') resetPlayer()
   }, [phase])
 
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 1 / 20)
     const g = useGame.getState()
-    const canMove = g.phase === 'street' && !player.entering
+    const fp = usePOV.getState().pov === 'first'
+    const canMove = g.phase === 'street' && !player.entering && !g.morning
     const k = get()
-    const dir = new THREE.Vector3((k.right ? 1 : 0) - (k.left ? 1 : 0), 0, (k.back ? 1 : 0) - (k.forward ? 1 : 0))
-    let speed = k.sprint ? RUN : WALK
-    if (dir.lengthSq() > 0) dir.normalize()
-    else if (stick.active) {
-      // touch joystick: analog walk, full push = hurry
-      const m = Math.min(1, Math.hypot(stick.x, stick.z))
-      if (m > 0.15) {
-        dir.set(stick.x / m, 0, stick.z / m)
-        speed = m > 0.92 ? RUN : WALK * Math.min(1, 0.3 + m)
-        // thumbs are imprecise: pushing up near a door eases you into it
-        if (dir.z < -0.5) {
-          const door = DOORS.find((d) => Math.abs(d.x - player.pos.x) < 2.4 && player.pos.z - d.z < 4)
-          if (door) {
-            dir.x += THREE.MathUtils.clamp((door.x - player.pos.x) * 0.9, -0.9, 0.9)
-            dir.normalize()
+    const kind = rideKindFor(g.life.tier)
+    const fit = wellbeing(g.life)
+    // a wrecked founder drags their feet
+    const pace = 0.8 + 0.2 * Math.min(1, fit / 0.6)
+    const dir = tmpDir.set(0, 0, 0)
+    let speed = (k.sprint ? RUN : WALK) * pace
+    let manual = false
+
+    if (fp) {
+      // first person: forward/back along where you look, left/right turns
+      const turn = (k.right ? 1 : 0) - (k.left ? 1 : 0) + (stick.active ? stick.x : 0)
+      let fwd = (k.forward ? 1 : 0) - (k.back ? 1 : 0)
+      if (!fwd && stick.active && Math.abs(stick.z) > 0.15) fwd = -stick.z
+      if (canMove && Math.abs(turn) > 0.05) {
+        player.heading -= THREE.MathUtils.clamp(turn, -1, 1) * TURN * dt
+        manual = true
+      }
+      if (Math.abs(fwd) > 0.05) {
+        dir.set(Math.sin(player.heading), 0, Math.cos(player.heading)).multiplyScalar(Math.sign(fwd))
+        if (stick.active) speed = (Math.abs(fwd) > 0.92 ? RUN : WALK * Math.min(1, 0.3 + Math.abs(fwd))) * pace
+        if (fwd < 0) speed *= 0.6
+        manual = true
+      }
+    } else {
+      dir.set((k.right ? 1 : 0) - (k.left ? 1 : 0), 0, (k.back ? 1 : 0) - (k.forward ? 1 : 0))
+      if (dir.lengthSq() > 0) {
+        dir.normalize()
+        manual = true
+      } else if (stick.active) {
+        // touch joystick: analog walk, full push = hurry
+        const m = Math.min(1, Math.hypot(stick.x, stick.z))
+        if (m > 0.15) {
+          manual = true
+          dir.set(stick.x / m, 0, stick.z / m)
+          speed = (m > 0.92 ? RUN : WALK * Math.min(1, 0.3 + m)) * pace
+          // thumbs are imprecise: pushing up near a door eases you into it
+          if (dir.z < -0.5) {
+            const door = ALL_DOORS.find((d) => Math.abs(d.x - player.pos.x) < 2.4 && player.pos.z - d.z < 4)
+            if (door) {
+              dir.x += THREE.MathUtils.clamp((door.x - player.pos.x) * 0.9, -0.9, 0.9)
+              dir.normalize()
+            }
           }
         }
       }
     }
-    if (dir.lengthSq() > 0 || (stick.active && Math.hypot(stick.x, stick.z) > 0.15)) player.auto = null
-    else if (player.auto && canMove) {
+
+    // ---- riding your own vehicle to a far door ----
+    if (manual && player.ride?.phase === 'drive') {
+      // can't steer the cinematic ride; ignore input until you arrive
+      manual = false
+      dir.set(0, 0, 0)
+    }
+    if (manual) player.auto = null
+    if (!player.ride && player.auto && canMove && kind) {
+      const last = player.auto.points[player.auto.points.length - 1]
+      if (Math.abs(last.x - player.pos.x) > 9) {
+        player.ride = { phase: 'mount', t: 0, toX: last.x, v: 0 }
+        useFx.getState().setFade(true)
+      }
+    }
+    const ride = player.ride
+    if (ride) {
+      ride.t += dt
+      if (ride.phase === 'mount' && ride.t > 0.32) {
+        player.pos.set(player.pos.x, 0, RIDE_Z)
+        player.heading = ride.toX > player.pos.x ? Math.PI / 2 : -Math.PI / 2
+        player.vel.set(0, 0, 0)
+        ride.phase = 'drive'
+        ride.t = 0
+        useFx.getState().setFade(false)
+      } else if (ride.phase === 'drive') {
+        const rem = ride.toX - player.pos.x
+        const max = RIDE_MAX[kind ?? 'scooter']
+        const brake = (ride.v * ride.v) / (2 * RIDE_ACCEL)
+        ride.v = Math.abs(rem) - 0.3 <= brake ? Math.max(1.2, ride.v - RIDE_ACCEL * 1.3 * dt) : Math.min(max, ride.v + RIDE_ACCEL * dt)
+        const step = Math.min(Math.abs(rem), ride.v * dt) * Math.sign(rem)
+        player.pos.x += step
+        player.vel.set(step / Math.max(dt, 1e-4), 0, 0)
+        if (Math.abs(rem) < 0.25) {
+          ride.phase = 'dismount'
+          ride.t = 0
+          ride.v = 0
+          player.vel.set(0, 0, 0)
+          useFx.getState().setFade(true)
+        }
+      } else if (ride.phase === 'dismount' && ride.t > 0.32) {
+        player.pos.set(ride.toX, 0, 2.2)
+        player.heading = Math.PI
+        player.ride = null
+        if (player.auto) player.auto.points = player.auto.points.slice(-1)
+        useFx.getState().setFade(false)
+      }
+    } else if (!manual && player.auto && canMove) {
       // autopilot: head for the next waypoint, hurrying
       const p = player.auto.points[0]
       const dx = p.x - player.pos.x
@@ -102,48 +207,65 @@ export function Player() {
       if (d < 0.35 && player.auto.points.length > 1) player.auto.points.shift()
       else if (d > 0.05) {
         dir.set(dx / d, 0, dz / d)
-        speed = RUN * Math.min(1, 0.35 + d / 2)
+        speed = RUN * pace * Math.min(1, 0.35 + d / 2)
       }
     }
-    if (!canMove) dir.set(0, 0, 0)
-    const target = dir.multiplyScalar(speed)
-    // weighty acceleration, quicker braking
-    const rate = target.lengthSq() > 0 ? 7 : 10
-    player.vel.lerp(target, 1 - Math.exp(-rate * dt))
-    player.pos.addScaledVector(player.vel, dt)
 
-    // world bounds
-    player.pos.x = THREE.MathUtils.clamp(player.pos.x, BOUNDS.minX, BOUNDS.maxX)
-    player.pos.z = THREE.MathUtils.clamp(player.pos.z, BOUNDS.minZ, BOUNDS.maxZ)
-    // circular obstacles + NPCs
-    for (const o of [...OBSTACLES, ...NPC_SPOTS.map((n) => ({ ...n, r: 0.55 }))]) {
-      const dx = player.pos.x - o.x
-      const dz = player.pos.z - o.z
-      const d = Math.hypot(dx, dz)
-      const min = o.r + 0.35
-      if (d < min && d > 0.0001) {
-        player.pos.x = o.x + (dx / d) * min
-        player.pos.z = o.z + (dz / d) * min
+    const riding = !!player.ride
+    if (!riding) {
+      if (!canMove) dir.set(0, 0, 0)
+      const target = tmpTarget.copy(dir).multiplyScalar(speed)
+      // weighty acceleration, quicker braking
+      const rate = target.lengthSq() > 0 ? 7 : 10
+      player.vel.lerp(target, 1 - Math.exp(-rate * dt))
+      player.pos.addScaledVector(player.vel, dt)
+
+      // world bounds
+      player.pos.x = THREE.MathUtils.clamp(player.pos.x, BOUNDS.minX, BOUNDS.maxX)
+      player.pos.z = THREE.MathUtils.clamp(player.pos.z, BOUNDS.minZ, BOUNDS.maxZ)
+      // circular obstacles + NPCs
+      for (const o of COLLIDERS) {
+        const dx = player.pos.x - o.x
+        const dz = player.pos.z - o.z
+        const d = Math.hypot(dx, dz)
+        const min = o.r + 0.35
+        if (d < min && d > 0.0001) {
+          player.pos.x = o.x + (dx / d) * min
+          player.pos.z = o.z + (dz / d) * min
+        }
       }
     }
 
     const sp = Math.hypot(player.vel.x, player.vel.z)
-    if (sp > 0.3) player.heading = angleLerp(player.heading, Math.atan2(player.vel.x, player.vel.z), 1 - Math.exp(-12 * dt))
+    // third person (and autopilot) faces where you're going; first person faces where you look
+    const steerByVelocity = !fp || (!!player.auto && !manual)
+    if (sp > 0.3 && steerByVelocity && !riding)
+      player.heading = angleLerp(player.heading, Math.atan2(player.vel.x, player.vel.z), 1 - Math.exp(-12 * dt))
 
     // door triggers
-    if (canMove) {
-      for (const d of DOORS) {
+    if (canMove && !riding) {
+      for (const d of ALL_DOORS) {
         const dist = Math.hypot(player.pos.x - d.x, player.pos.z - d.z)
         if (player.doorCooldown === d.venue) {
           if (dist > 2.2) player.doorCooldown = null
           continue
         }
         if (dist < 1.25) {
+          const ok = g.canEnter(d.venue)
+          if (ok !== true) {
+            // closed: say why, step back, don't nag again until you've walked away
+            g.showToast(ok)
+            player.doorCooldown = d.venue
+            player.auto = null
+            player.vel.set(0, 0, 3)
+            break
+          }
           player.entering = { venue: d.venue, x: d.x, z: d.z, t: 0 }
           player.auto = null
           useFx.getState().setFade(true)
           setTimeout(() => {
-            useGame.getState().enterVenue(d.venue)
+            if (d.venue === 'home') useGame.getState().enterHome()
+            else useGame.getState().enterVenue(d.venue)
             setTimeout(() => useFx.getState().setFade(false), 60)
           }, 420)
           break
@@ -158,24 +280,26 @@ export function Player() {
       player.heading = angleLerp(player.heading, Math.PI, 1 - Math.exp(-10 * dt))
     }
 
-    // animate
-    const moving = Math.min(1, sp / WALK) + (player.entering ? 0.6 : 0)
-    phaseT.current += dt * (4 + sp * 1.45)
-    const s = Math.sin(phaseT.current)
+    // ---- drive the model ----
+    const driving = riding && player.ride!.phase === 'drive'
+    motion.current.speed = driving ? 0 : player.entering ? Math.max(sp, 2.5) : sp
+    motion.current.running = sp > (WALK + RUN) / 2
+    motion.current.riding = driving ? kind : null
+    vehMotion.current.speed = driving ? sp : 0
     root.current.position.set(player.pos.x, 0, player.pos.z)
     root.current.rotation.y = player.heading
-    body.current.position.y = 0.05 + Math.abs(s) * 0.11 * moving + Math.sin(phaseT.current * 0.5) * 0.015 * (1 - moving)
-    body.current.rotation.z = s * 0.04 * moving
-    body.current.rotation.x = Math.min(0.18, sp * 0.018)
-    armL.current.rotation.x = s * 0.8 * moving
-    armR.current.rotation.x = -s * 0.8 * moving
-    legL.current.rotation.x = -s * 0.75 * moving
-    legR.current.rotation.x = s * 0.75 * moving
-    shadow.current.scale.setScalar(1 - Math.abs(s) * 0.12 * moving)
+    vehicle.current.visible = driving
+    const seat = driving && kind ? SEAT[kind] : null
+    rider.current.position.set(0, seat ? seat.y : 0, seat ? seat.z : 0)
+    rider.current.visible = !(seat && seat.hideRider)
+    shadow.current.visible = !driving
+    phaseT.current += dt * (4 + sp * 1.45)
+    const s = Math.sin(phaseT.current)
+    shadow.current.scale.setScalar(1 - Math.abs(s) * 0.1 * Math.min(1, sp / WALK))
 
     // footstep dust
     const step = Math.floor(phaseT.current / Math.PI)
-    if (sp > 2.5 && step !== lastStep.current) {
+    if (sp > 2.5 && !riding && step !== lastStep.current) {
       lastStep.current = step
       const p = puffs.current.children[puffIdx.current++ % puffs.current.children.length] as THREE.Mesh
       p.position.set(player.pos.x + (step % 2 ? 0.15 : -0.15), 0.08, player.pos.z)
@@ -192,122 +316,37 @@ export function Player() {
       }
       c.position.y = 0.08 + t * 0.35
       c.scale.setScalar(0.12 + t * 0.35)
-      ;((c as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.45 * (1 - t)
+      ;((c as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.35 * (1 - t)
     }
   })
 
-  const hoodie = origin.color
-  const accent = origin.accent
-  const student = (founder?.origin ?? 'student') === 'student'
+  const fpOnStreet = pov === 'first' && phase === 'street'
 
   return (
     <>
       <group ref={root}>
         <mesh ref={shadow} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]}>
-          <circleGeometry args={[0.5, 24]} />
-          <meshBasicMaterial color="#1b1530" transparent opacity={0.35} depthWrite={false} />
+          <circleGeometry args={[0.45, 24]} />
+          <meshBasicMaterial color="#111" transparent opacity={0.28} depthWrite={false} />
         </mesh>
-        <group ref={body}>
-          {/* legs */}
-          {[
-            [legL, -0.17],
-            [legR, 0.17],
-          ].map(([ref, x], i) => (
-            <group key={i} ref={ref as React.RefObject<THREE.Group>} position={[x as number, 0.72, 0]}>
-              <mesh position={[0, -0.33, 0]} castShadow>
-                <capsuleGeometry args={[0.12, 0.42, 4, 8]} />
-                <meshStandardMaterial color="#2e2950" />
-              </mesh>
-              <mesh position={[0, -0.64, 0.06]} castShadow>
-                <boxGeometry args={[0.22, 0.12, 0.34]} />
-                <meshStandardMaterial color="#fff4e6" />
-              </mesh>
-            </group>
-          ))}
-          {/* torso */}
-          <mesh position={[0, 1.15, 0]} castShadow>
-            <capsuleGeometry args={[0.36, 0.45, 6, 14]} />
-            <meshStandardMaterial color={hoodie} roughness={0.7} />
-          </mesh>
-          {/* hoodie pocket stripe */}
-          <mesh position={[0, 1.02, 0.33]}>
-            <boxGeometry args={[0.42, 0.14, 0.06]} />
-            <meshStandardMaterial color={accent} />
-          </mesh>
-          {/* arms */}
-          {[
-            [armL, -0.47],
-            [armR, 0.47],
-          ].map(([ref, x], i) => (
-            <group key={i} ref={ref as React.RefObject<THREE.Group>} position={[x as number, 1.42, 0]}>
-              <mesh position={[0, -0.3, 0]} castShadow>
-                <capsuleGeometry args={[0.1, 0.42, 4, 8]} />
-                <meshStandardMaterial color={hoodie} roughness={0.7} />
-              </mesh>
-              <mesh position={[0, -0.6, 0]}>
-                <sphereGeometry args={[0.1, 10, 10]} />
-                <meshStandardMaterial color="#a8683a" />
-              </mesh>
-            </group>
-          ))}
-          {/* head */}
-          <RoundedBox args={[0.62, 0.54, 0.56]} radius={0.16} smoothness={4} position={[0, 1.93, 0]} castShadow>
-            <meshStandardMaterial color="#b07447" roughness={0.55} />
-          </RoundedBox>
-          <RoundedBox args={[0.5, 0.24, 0.1]} radius={0.06} position={[0, 1.95, 0.26]}>
-            <meshStandardMaterial color="#1b1530" roughness={0.2} metalness={0.4} />
-          </RoundedBox>
-          {[-0.11, 0.11].map((x) => (
-            <mesh key={x} position={[x, 1.95, 0.32]}>
-              <boxGeometry args={[0.08, 0.06, 0.02]} />
-              <meshBasicMaterial color={accent} toneMapped={false} />
-            </mesh>
-          ))}
-          {student ? (
-            <>
-              {/* backwards cap + backpack */}
-              <mesh position={[0, 2.2, 0]} castShadow>
-                <sphereGeometry args={[0.31, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2]} />
-                <meshStandardMaterial color={accent} />
-              </mesh>
-              <mesh position={[0, 2.2, -0.36]} rotation={[0.15, 0, 0]}>
-                <boxGeometry args={[0.36, 0.04, 0.26]} />
-                <meshStandardMaterial color={accent} />
-              </mesh>
-              <RoundedBox args={[0.5, 0.58, 0.24]} radius={0.08} position={[0, 1.2, -0.38]} castShadow>
-                <meshStandardMaterial color="#3a2b5c" />
-              </RoundedBox>
-            </>
-          ) : (
-            <>
-              {/* headphones + laptop sleeve */}
-              <mesh position={[0, 2.08, 0]} rotation={[0, 0, 0]}>
-                <torusGeometry args={[0.35, 0.04, 8, 20, Math.PI]} />
-                <meshStandardMaterial color="#1b1530" />
-              </mesh>
-              {[-0.34, 0.34].map((x) => (
-                <mesh key={x} position={[x, 1.93, 0]} rotation={[0, 0, Math.PI / 2]}>
-                  <cylinderGeometry args={[0.12, 0.12, 0.08, 14]} />
-                  <meshStandardMaterial color={accent} />
-                </mesh>
-              ))}
-              <mesh position={[0, 2.22, 0]}>
-                <cylinderGeometry args={[0.015, 0.015, 0.22, 6]} />
-                <meshStandardMaterial color="#1b1530" />
-              </mesh>
-              <mesh position={[0, 2.35, 0]}>
-                <sphereGeometry args={[0.05, 8, 8]} />
-                <meshBasicMaterial color={accent} toneMapped={false} />
-              </mesh>
-            </>
-          )}
+        <group ref={vehicle} visible={false}>
+          {rideKind && <Vehicle key={rideKind} kind={rideKind} motion={vehMotion} />}
+        </group>
+        <group ref={rider}>
+          <FounderModel
+            origin={founder?.origin ?? 'student'}
+            tier={tier}
+            wellbeing={wb}
+            motion={motion}
+            firstPerson={fpOnStreet}
+          />
         </group>
       </group>
       <group ref={puffs}>
         {Array.from({ length: 10 }).map((_, i) => (
           <mesh key={i} visible={false}>
             <sphereGeometry args={[1, 8, 6]} />
-            <meshBasicMaterial color="#f6dccb" transparent opacity={0.4} depthWrite={false} />
+            <meshBasicMaterial color="#d9cbb8" transparent opacity={0.3} depthWrite={false} />
           </mesh>
         ))}
       </group>

@@ -159,6 +159,25 @@ function mistakes(c: GameContext): Candidate[] {
     })
   }
 
+  // ---- the founder's own life ----
+  const L = c.life
+  if (c.endReason === 'burnout' && L)
+    out.push({
+      weight: 10,
+      decision: `Day ${L.day}: your body and mind gave out. Functional ${Math.round(L.functional)}, emotional ${Math.round(L.emotional)}.`,
+      concept: 'The founder is the company\'s single point of failure',
+      explanation:
+        'At seed stage nobody else can do your job for a month. Sleep, food, movement and the people who love you are not rewards for after the round. They are the infrastructure the company runs on. Founders who treat their health as a budget line last long enough to win.',
+    })
+  if (L && L.smokes >= 2)
+    out.push({
+      weight: c.endReason === 'burnout' ? 7 : 5,
+      decision: `You reached for a cigarette on ${L.smokes} evenings to take the edge off.`,
+      concept: 'Coping is not recovery',
+      explanation:
+        'Stress needs somewhere to go, and a smoke feels like relief. But it borrows energy from tomorrow, and the habit compounds just like burn does. Swap the valve: a walk round the lake, a call home, ten minutes of breathing. Same relief, and it pays you back instead of charging interest.',
+    })
+
   return out.sort((a, b) => b.weight - a.weight)
 }
 
@@ -202,6 +221,9 @@ function strengths(c: GameContext): string[] {
   if (bm !== null && bm <= 1.5) add(7, `Your burn multiple was ${bm}. You added one rupee of annual recurring revenue for every ₹${bm.toFixed(1)} you burned. That is genuinely efficient growth, and it is the number seed investors check first.`)
   if (c.endReason === 'funded' && c.terms && c.terms.preMoney > c.startStats.valuation * 1.5)
     add(7, `You closed at ${millions(c.terms.preMoney)} pre-money, up from a ${millions(c.startStats.valuation)} starting value. You created real value, and you got paid for it.`)
+  const L = c.life
+  if (L && L.social + L.functional + L.emotional >= 210)
+    add(6, `You looked after yourself while you built: social ${Math.round(L.social)}, functional ${Math.round(L.functional)}, emotional ${Math.round(L.emotional)} at the end. Founders who stay whole make better decisions in month twelve than founders who burn bright in month two.`)
   if (!out.length) {
     if (s.mrr > 0.5) add(3, `You ended with ${money(s.mrr)} in monthly recurring revenue. Someone paid you, through UPI or otherwise, for something you built. Never take that for granted.`)
     else add(2, `You made it ${c.month} months and got yourself into a partner meeting${c.vcHistory.length ? '' : '-ready position'}. Most first-time founders quit before either.`)
@@ -213,7 +235,7 @@ function strengths(c: GameContext): string[] {
 }
 
 function grade(c: GameContext, ms: Candidate[], st: number): string {
-  let score = c.endReason === 'funded' ? 76 : c.endReason === 'morale' ? 44 : 48
+  let score = c.endReason === 'funded' ? 76 : c.endReason === 'morale' ? 44 : c.endReason === 'burnout' ? 42 : 48
   score += st * 3
   score -= ms.filter((x) => x.weight >= 8).length * 5
   score -= ms.filter((x) => x.weight >= 6 && x.weight < 8).length * 3
@@ -241,6 +263,8 @@ function closing(c: GameContext, g: string): string {
       return 'You did not win because you got lucky. You won because you kept asking what the numbers were telling you. Keep doing that when the numbers get bigger. They only get harder to hear. Now go and call home, and then come and buy me a filter coffee.'
     return 'Congratulations. Now the hard part. Money does not fix a strategy, it amplifies one. Make sure yours is worth amplifying before you spend a single rupee of it.'
   }
+  if (c.endReason === 'burnout')
+    return 'You ran out of yourself before you ran out of money. I have seen it in this city too many times. The company can raise again; you cannot. When you start the next one, and you will, guard your sleep the way you guard your cap table.'
   if (c.endReason === 'morale')
     return 'You ran out of people before you ran out of money. It is the failure founders see last and investors see first. Next time, put morale on the same dashboard as cash. And listen, my door at the Lab is open whenever you want to try again.'
   return 'Startups rarely die from one bad decision. They die from a series of reasonable ones that nobody added up. Next time, add them up every month, and do it out loud. You are not the first founder in this city to run out of runway, and the good ones come back sharper.'

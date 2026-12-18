@@ -72,6 +72,8 @@ export function Debrief() {
                     ? `FUNDED · ${money(terms.raise)} AT ${millions(terms.preMoney)} PRE · MONTH ${month}`
                     : reason === 'morale'
                       ? `TEAM COLLAPSED · MONTH ${month}`
+                      : reason === 'burnout'
+                        ? `FOUNDER BURNOUT · MONTH ${month}`
                       : `RAN OUT OF RUNWAY · MONTH ${month}`}
                 </div>
               </div>

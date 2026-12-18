@@ -40,10 +40,14 @@ export interface CardOption {
   months?: number // default 1
   tags?: string[] // concept tags used by the Professor
   pitchMod?: number // VC lobby cards only
+  /** direct effect on the founder's own life meters (Life mode) */
+  life?: Partial<{ social: number; functional: number; emotional: number }>
 }
 
 export interface DecisionCard {
   id: string
+  /** 2 = Chapter 2 (after the seed round); default 1 */
+  chapter?: 1 | 2
   venue: VenueId
   title: string
   kicker: string
@@ -109,7 +113,7 @@ export interface VCAnswer {
   score: number
 }
 
-export type EndReason = 'funded' | 'runway' | 'morale'
+export type EndReason = 'funded' | 'runway' | 'morale' | 'burnout'
 
 export interface FundingTerms {
   preMoney: number // $M

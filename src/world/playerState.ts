@@ -10,6 +10,13 @@ export const player = {
   entering: null as null | { venue: string; x: number; z: number; t: number },
   /** Tap-to-go autopilot: waypoints along a clear lane, ending in a door. Manual input cancels it. */
   auto: null as null | { venue: string; points: { x: number; z: number }[] },
+  /** Riding your own vehicle to a far door (tier ≥ 1). */
+  ride: null as null | {
+    phase: 'mount' | 'drive' | 'dismount'
+    t: number
+    toX: number
+    v: number
+  },
 }
 
 export function resetPlayer() {
@@ -19,6 +26,7 @@ export function resetPlayer() {
   player.doorCooldown = null
   player.entering = null
   player.auto = null
+  player.ride = null
 }
 
 /** Virtual joystick output, written by the touch layer: x right, z toward the camera, magnitude 0..1. */

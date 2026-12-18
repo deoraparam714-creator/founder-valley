@@ -8,6 +8,10 @@ import type { Resources } from '../game/types'
 import { VoiceToggle } from './Mentor'
 import { useIsTouch } from './touch'
 import { GoToBar } from './GoToBar'
+import { GraphicsToggle, LifePanel, POVToggle } from './LifePanel'
+import { Toast } from './Toast'
+
+const TIME_LABEL = { morning: 'MORNING', day: 'DAY', evening: 'EVENING', night: 'NIGHT' } as const
 
 /** Tweens toward the latest value so every change is visible. */
 function useTweened(value: number, ms = 750) {
@@ -114,10 +118,23 @@ export function HUD() {
   const vcHistory = useGame((s) => s.vcHistory)
   const origin = founder ? ORIGINS[founder.origin] : null
   const touch = useIsTouch()
+  const day = useGame((s) => s.life.day)
+  const time = useGame((s) => s.life.time)
+  const chapter = useGame((s) => s.chapter)
+  const ch2Nights = useGame((s) => s.ch2Nights)
+  const life = useGame((s) => s.life)
 
   const lastVC = vcHistory[vcHistory.length - 1]
   const objective =
-    lastVC?.outcome === 'maybe'
+    time === 'evening'
+      ? chapter === 2 && ch2Nights === 0
+        ? 'The round has closed. Go home tonight and let it sink in.'
+        : 'The day is done. Head home: how you spend tonight shapes tomorrow.'
+      : chapter === 2
+        ? `Chapter 2, the funded life (night ${ch2Nights + 1} of 4). Look after the company and yourself.${life.tier === 4 && life.homeBuild < 1 ? ` Your villa is ${Math.round(life.homeBuild * 100)}% built.` : ''}`
+        : life.functional < 25
+          ? 'You are running on empty. Tonight, rest. A wrecked founder makes wrecked decisions.'
+          : lastVC?.outcome === 'maybe'
       ? 'Vikram said "come back." Grow MRR, then return to Kaveri Ridge Capital.'
       : lastVC?.outcome === 'pass'
         ? 'Vikram passed. Fix what he flagged, then try again.'
@@ -141,7 +158,8 @@ export function HUD() {
           <div className="leading-tight">
             <div className="font-display text-[15px] font-bold md:text-[17px]">{founder?.name}</div>
             <div className="text-[11px] tracking-wide text-cream/60">
-              {origin?.name} · <span className="font-mono text-gold">MONTH {month}</span>
+              {origin?.name} · <span className="font-mono text-gold">DAY {day} · {TIME_LABEL[time]}</span>
+              <span className="ml-1 font-mono text-cream/45">M{month}</span>
             </div>
           </div>
         </div>
@@ -159,14 +177,19 @@ export function HUD() {
       </div>
       {phase === 'street' && (
         <div className="mx-auto mt-2 flex max-w-[1400px] items-start justify-between gap-2 md:mt-3 md:gap-3">
-          <div className="glass anim-fade-up max-w-md rounded-xl px-3 py-2 text-[12px] leading-snug md:px-4 md:py-2.5 md:text-[13px]">
-            <span className="mr-2 font-mono text-[10px] font-bold tracking-[0.2em] text-gold">OBJECTIVE</span>
-            {objective}
+          <div className="flex min-w-0 flex-col items-start gap-2">
+            <div className="glass anim-fade-up max-w-md rounded-xl px-3 py-2 text-[12px] leading-snug md:px-4 md:py-2.5 md:text-[13px]">
+              <span className="mr-2 font-mono text-[10px] font-bold tracking-[0.2em] text-gold">OBJECTIVE</span>
+              {objective}
+            </div>
+            <LifePanel />
           </div>
           <div className="flex shrink-0 flex-col items-end gap-2">
+          <POVToggle />
+          <GraphicsToggle />
           <VoiceToggle />
           <div
-            className={`glass shrink-0 rounded-full px-3 py-1.5 font-mono text-[10px] font-bold tracking-[0.15em] whitespace-nowrap ${aiMode.live ? 'text-teal' : 'text-cream/60'}`}
+            className={`glass shrink-0 rounded-full px-3 py-1.5 compact:hidden font-mono text-[10px] font-bold tracking-[0.15em] whitespace-nowrap ${aiMode.live ? 'text-teal' : 'text-cream/60'}`}
             title={aiMode.live ? 'Gemini is generating market events, VC questions and the debrief.' : 'Running on scripted AI. Add VITE_GEMINI_KEY to .env.local for live generation.'}
           >
             ● {aiMode.label.toUpperCase()}
@@ -175,6 +198,7 @@ export function HUD() {
         </div>
       )}
       {phase === 'street' && <GoToBar touch={touch} />}
+      {phase === 'street' && <Toast />}
     </div>
   )
 }

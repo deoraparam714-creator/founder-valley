@@ -95,6 +95,8 @@ export function VenueModal() {
   const continueLabel = pendingEnd
     ? pendingEnd === 'morale'
       ? 'Your team has had enough →'
+      : pendingEnd === 'burnout'
+        ? 'You can\'t go on like this →'
       : 'The money is gone →'
     : venueId === 'vc'
       ? 'Take the elevator up →'

@@ -22,7 +22,8 @@ export interface DoorDef {
 
 // Street runs along X. Building fronts sit at z = FRONT_Z, doors face +z.
 export const FRONT_Z = -5
-export const BOUNDS = { minX: -40, maxX: 40, minZ: -4.35, maxZ: 9.5 }
+// maxZ keeps people on the near half of the road, off the two traffic lanes (z ≈ 7.8 and 9.6).
+export const BOUNDS = { minX: -40, maxX: 40, minZ: -4.35, maxZ: 4.6 }
 
 export const BUILDINGS = {
   coffee: { x: -16, w: 10, h: 6.5, d: 8 },
@@ -36,12 +37,17 @@ export const DOORS: DoorDef[] = [
   { venue: 'vc', x: BUILDINGS.vc.x, z: FRONT_Z + 0.75 },
 ]
 
-export const SPAWN = { x: -30, z: 2.2 }
+/** The founder's home: a plot at the west end of the street (drawn by HomePlot.tsx). */
+export const HOME_DOOR = { x: -31, z: FRONT_Z + 0.75 }
+/** Each morning starts just outside the home gate. */
+export const SPAWN = { x: HOME_DOOR.x, z: HOME_DOOR.z + 2.4 }
+/** Riding lane: the near-side of the road, inside the parked autos, so traffic never sits between camera and rider. */
+export const RIDE_Z = 2.75
 
 /** Circular obstacles (lamps, trees, NPCs, benches). */
 export const OBSTACLES: { x: number; z: number; r: number }[] = []
 export const LAMP_XS = [-36, -26, -8, 8, 26, 36]
-export const TREE_XS = [-31, -21, -4, 4.5, 11.5, 31]
+export const TREE_XS = [-34, -21, -4, 4.5, 11.5, 31]
 for (const x of LAMP_XS) OBSTACLES.push({ x, z: 0.9, r: 0.35 })
 for (const x of TREE_XS) OBSTACLES.push({ x, z: 0.9, r: 0.8 })
 // Street furniture near the venues.
@@ -69,3 +75,7 @@ for (const a of PROPS.autos) {
   OBSTACLES.push({ x: a.x - 0.7, z: a.z, r: 0.85 }, { x: a.x + 0.7, z: a.z, r: 0.85 })
 }
 OBSTACLES.push({ x: PROPS.chai.x, z: PROPS.chai.z, r: 1.0 })
+
+/** Bus shelter on the kerb at the east end, clear of the doors (open side faces the road). */
+export const BUS_STOP = { x: 33.6, z: 0.75 }
+for (const dx of [-1.2, 0, 1.2]) OBSTACLES.push({ x: BUS_STOP.x + dx, z: BUS_STOP.z - 0.35, r: 0.7 })

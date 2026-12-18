@@ -1,10 +1,15 @@
 import { Text } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
-import { useRef } from 'react'
+import { useMemo, useRef } from 'react'
 import * as THREE from 'three'
+import { hashStr, mulberry32 } from '../game/rng'
+import { Kit } from './env/kit'
+import { KitMeshes } from './env/KitMeshes'
 import { FONTS } from './fonts'
 import { BUILDINGS, DOORS, FRONT_Z } from './layout'
 import { player } from './playerState'
+import { Foliage, type Leaf } from './Street'
+import { awningTexture } from './textures'
 
 const F = FRONT_Z // front face z
 
@@ -27,7 +32,7 @@ function DoorMarker({ x, color, label }: { x: number; color: string; label: stri
   })
   return (
     <group position={[x, 0, F + 0.8]}>
-      <mesh ref={gem} castShadow>
+      <mesh ref={gem}>
         <octahedronGeometry args={[0.32, 0]} />
         <meshStandardMaterial color={color} emissive={color} emissiveIntensity={2.2} toneMapped={false} />
       </mesh>
@@ -44,289 +49,301 @@ function DoorMarker({ x, color, label }: { x: number; color: string; label: stri
           {label}
         </Text>
       </group>
-      <pointLight color={color} intensity={8} distance={7} decay={2} position={[0, 2.2, 0.6]} />
     </group>
   )
 }
 
-function CoffeeShop() {
+/** Seated / standing silhouettes seen through a lit shopfront. */
+function addFigure(k: Kit, x: number, y: number, z: number, seated: boolean, color = '#3c3029') {
+  const by = seated ? y + 0.75 : y + 1.05
+  k.box('paint', 0.42, seated ? 0.55 : 0.75, 0.22, x, by, z, { color, uv: 0 })
+  k.sphere('paint', 0.14, x, by + (seated ? 0.43 : 0.53), z, { color, w: 8, h: 6 })
+}
+
+/** Gable roof of Mangalore tiles over a w × d box (ridge along x). */
+function addGableRoof(k: Kit, cx: number, h: number, cz: number, w: number, d: number, rise: number, wallColor: string) {
+  const run = d / 2 + 0.55
+  const ang = Math.atan2(rise, d / 2)
+  const slope = run / Math.cos(ang)
+  for (const s of [1, -1]) {
+    const yc = h + rise - (run / 2) * (rise / (d / 2)) + 0.06
+    k.box('roofTile', w + 0.9, 0.12, slope, cx, yc, cz + (s * run) / 2, { rx: s * ang, uv: 2 })
+  }
+  k.box('wood', w + 0.9, 0.18, 0.12, cx, h - 0.15, cz + run - 0.02, { color: '#6b4a30', uv: 1 }) // fascia
+  // gable ends
+  const tri = new THREE.Shape()
+  tri.moveTo(-d / 2, 0)
+  tri.lineTo(d / 2, 0)
+  tri.lineTo(0, rise)
+  tri.closePath()
+  for (const sx of [-1, 1]) {
+    const g = new THREE.ExtrudeGeometry(tri, { depth: 0.2, bevelEnabled: false })
+    g.translate(0, 0, -0.1)
+    k.add('plaster', g, cx + (sx * (w / 2 - 0.1)), h, cz, { ry: Math.PI / 2, color: wallColor })
+  }
+}
+
+// ------------------------------------------------------------------ Kaapi Katte (coffee)
+
+function buildCoffee(k: Kit, rand: () => number) {
   const b = BUILDINGS.coffee
-  const doorX = DOORS[0].x - b.x
+  const cx = b.x
+  const cz = F - b.d / 2
+  const doorX = DOORS[0].x
+  const wall = '#ece2cc'
+  k.box('plaster', b.w, b.h, b.d, cx, b.h / 2, cz, { color: wall, uOff: 0.3 })
+  // exposed-brick upper band and a dark plinth
+  k.box('brick', b.w - 0.02, 2.9, 0.06, cx, 4.95, F + 0.02, { uv: 1.2 })
+  k.box('concrete', b.w + 0.04, 0.4, 0.1, cx, 0.2, F + 0.03, { color: '#6c655c' })
+  k.box('plaster', b.w + 0.1, 0.22, 0.26, cx, 3.45, F + 0.1, { color: '#d9cdb2' })
+  addGableRoof(k, cx, b.h, cz, b.w, b.d, 1.9, wall)
+  // chimney
+  k.box('brick', 0.6, 1.6, 0.6, cx + 3.2, b.h + 1.3, cz + 1.2, { uv: 1.2 })
+  // storefront: lit interior behind clear glass, timber frame and mullions
+  const wx = cx - 2.2
+  k.box('shopGlow', 4.5, 2.1, 0.04, wx, 1.55, F + 0.01)
+  addFigure(k, wx - 1.2, 0, F + 0.05, true, '#4b3a30')
+  addFigure(k, wx + 0.9, 0, F + 0.05, true, '#35302c')
+  k.box('wood', 4.4, 0.06, 0.3, wx, 1.05, F + 0.12, { color: '#7a5434', uv: 1 }) // counter ledge
+  k.box('glassClear', 4.5, 2.1, 0.02, wx, 1.55, F + 0.1, { uv: 0 })
+  for (const [w, h, x, y] of [
+    [4.7, 0.12, wx, 2.66],
+    [4.7, 0.12, wx, 0.44],
+    [0.12, 2.3, wx - 2.3, 1.55],
+    [0.12, 2.3, wx + 2.3, 1.55],
+    [0.08, 2.1, wx - 0.75, 1.55],
+    [0.08, 2.1, wx + 0.75, 1.55],
+  ] as [number, number, number, number][])
+    k.box('wood', w, h, 0.1, x, y, F + 0.1, { color: '#5c3d24', uv: 1 })
+  // door: timber frame, glazed leaf
+  k.box('wood', 1.5, 2.6, 0.1, doorX, 1.3, F + 0.05, { color: '#5c3d24', uv: 1 })
+  k.box('shopGlow', 1.1, 1.9, 0.04, doorX, 1.38, F + 0.11)
+  k.box('glassClear', 1.1, 1.9, 0.02, doorX, 1.38, F + 0.14, { uv: 0 })
+  k.box('steel', 0.04, 0.4, 0.06, doorX + 0.42, 1.2, F + 0.17, { color: '#b8a070', uv: 0 })
+  // menu board by the door
+  k.box('wood', 0.75, 1.0, 0.05, doorX + 1.35, 1.5, F + 0.05, { color: '#5c3d24', uv: 1 })
+  k.box('paint', 0.65, 0.88, 0.02, doorX + 1.35, 1.5, F + 0.09, { color: '#22282a', uv: 0 })
+  // wall lamps flanking the sign
+  for (const dx of [-4.2, 4.2]) {
+    k.box('steel', 0.06, 0.06, 0.35, cx + dx, 5.25, F + 0.18, { color: '#2f2a26', uv: 0 })
+    k.sphere('bulb', 0.1, cx + dx, 5.18, F + 0.36, { w: 8, h: 6 })
+  }
+  // signboard (lightbox in a timber frame)
+  k.box('wood', 7.4, 1.45, 0.16, cx, 4.6, F + 0.1, { color: '#4a2e1c', uv: 1 })
+  k.box('sign', 7.1, 1.2, 0.1, cx, 4.6, F + 0.17, { color: '#3a2216' })
+  // café tables + plastic chairs on the footpath (obstacles at x -19.6 / -17.2, z -2.8)
+  for (const tx of [cx - 3.6, cx - 1.2]) {
+    const tz = F + 2.2
+    k.cyl('steel', 0.45, 0.45, 0.05, 18, tx, 0.75, tz, { color: '#c8c8c4' })
+    k.cyl('steel', 0.04, 0.04, 0.72, 6, tx, 0.38, tz, { color: '#555' })
+    k.cyl('steel', 0.22, 0.25, 0.03, 10, tx, 0.02, tz, { color: '#555' })
+    for (const s of [-1, 1]) {
+      const chair = rand() < 0.5 ? '#b8312f' : '#e9e6dc'
+      const chx = tx + s * 0.62
+      k.box('paint', 0.42, 0.05, 0.42, chx, 0.45, tz, { color: chair, uv: 0 })
+      k.box('paint', 0.05, 0.42, 0.42, chx + s * 0.2, 0.68, tz, { color: chair, uv: 0, rz: s * 0.12 })
+      for (const [lx, lz] of [
+        [-0.17, -0.17],
+        [0.17, -0.17],
+        [-0.17, 0.17],
+        [0.17, 0.17],
+      ])
+        k.box('paint', 0.04, 0.45, 0.04, chx + lx, 0.22, tz + lz, { color: chair, uv: 0 })
+    }
+    k.cyl('paint', 0.04, 0.035, 0.08, 8, tx + 0.15, 0.82, tz + 0.1, { color: '#e9dfc9' }) // tumbler
+  }
+}
+
+// ------------------------------------------------------------------ Jugaad Labs (cowork in an old shed)
+
+function buildCowork(k: Kit) {
+  const b = BUILDINGS.cowork
+  const cx = b.x
+  const cz = F - b.d / 2
+  const clad = '#7f8f86'
+  k.box('metalV', b.w, b.h, b.d, cx, b.h / 2, cz, { color: clad, uv: 2.4 })
+  // brick ground-floor front
+  k.box('brick', b.w - 0.02, 3.4, 0.08, cx, 1.7, F + 0.03, { uv: 1.2 })
+  k.box('concrete', b.w + 0.1, 0.25, 0.3, cx, 3.45, F + 0.12, { color: '#8a877f' })
+  // sawtooth north-light roof
+  for (const x of [-4.3, 0, 4.3]) {
+    const run = 4.3
+    k.box('metalV', run / Math.cos(0.42) + 0.1, 0.08, b.d - 0.2, cx + x - 0.05, b.h + 0.95, cz, { rz: 0.42, color: '#6d7b74', uv: 2.4 })
+    k.box('glass', 0.08, 1.75, b.d - 0.4, cx + x + run / 2 - 0.1, b.h + 0.9, cz, { uv: 0 })
+    k.box('steel', 0.12, 1.9, 0.12, cx + x + run / 2 - 0.1, b.h + 0.95, F - 0.2, { color: '#3d4448', uv: 0 })
+  }
+  // upper floor: big steel-framed industrial windows
+  for (const [i, x] of [-4.4, -1.47, 1.47, 4.4].entries()) {
+    const lit = i !== 2
+    k.box('paint', 2.5, 1.9, 0.1, cx + x, 6.4, F + 0.04, { color: '#2e3437', uv: 0 })
+    k.box(lit ? 'glassLit' : 'glass', 2.3, 1.7, 0.06, cx + x, 6.4, F + 0.08, { color: lit ? '#d9f1ff' : '#ffffff', uv: 0 })
+    for (const dx of [-0.58, 0, 0.58]) k.box('steel', 0.04, 1.7, 0.04, cx + x + dx, 6.4, F + 0.12, { color: '#2a2f32', uv: 0 })
+    k.box('steel', 2.3, 0.04, 0.04, cx + x, 6.6, F + 0.12, { color: '#2a2f32', uv: 0 })
+    k.box('concrete', 2.6, 0.08, 0.3, cx + x, 5.38, F + 0.12, { color: '#8a877f', uv: 2 })
+  }
+  // roll-up door, half open, warm interior
+  k.box('steel', 4.9, 0.3, 0.3, cx, 3.95, F + 0.12, { color: '#4b5357', uv: 0 })
+  for (const s of [-1, 1]) k.box('steel', 0.14, 3.8, 0.14, cx + s * 2.37, 1.9, F + 0.08, { color: '#4b5357', uv: 0 })
+  k.box('shopGlow', 4.6, 1.6, 0.04, cx, 0.8, F + 0.02)
+  addFigure(k, cx - 1.3, 0, F + 0.06, true, '#2f3336')
+  addFigure(k, cx + 0.6, 0, F + 0.06, false, '#383028')
+  k.box('wood', 2.2, 0.06, 0.5, cx - 0.9, 0.78, F + 0.1, { color: '#8a6a48', uv: 1 }) // desk edge
+  k.box('metalH', 4.6, 2.2, 0.08, cx, 2.7, F + 0.07, { color: '#c9d0cf', uv: 1.2 })
+  // lightbox sign
+  k.box('steel', 6.8, 1.4, 0.16, cx, 4.75, F + 0.1, { color: '#2b3336', uv: 0 })
+  k.box('sign', 6.6, 1.22, 0.1, cx, 4.75, F + 0.16, { color: '#163533' })
+  // downpipes and an AC outdoor unit
+  for (const s of [-1, 1]) k.cyl('paint', 0.06, 0.06, b.h, 8, cx + s * (b.w / 2 - 0.25), b.h / 2, F + 0.12, { color: '#5b6266' })
+  k.box('paint', 0.85, 0.6, 0.32, cx + 5.4, 5.2, F + 0.18, { color: '#d9d8d2', uv: 0 })
+  // bike rack (obstacle at x 4.9, z -3.6)
+  for (const x of [4.2, 4.9, 5.6]) {
+    k.add('steel', new THREE.TorusGeometry(0.35, 0.03, 6, 16, Math.PI), cx + x, 0.02, F + 1.4, { color: '#9aa0a4' })
+  }
+}
+
+// ------------------------------------------------------------------ Kaveri Ridge Capital (glass tower)
+
+function buildVC(k: Kit, leaves: Leaf[], rand: () => number) {
+  const b = BUILDINGS.vc
+  const cx = b.x
+  const cz = F - b.d / 2
+  const baseH = 3.4
+  // curtain wall above a granite podium; one texture tile = 4 panels (10.2 units) × 8 floors (12.8 units)
+  k.box('curtain', b.w, b.h - baseH, b.d, cx, baseH + (b.h - baseH) / 2, cz, { uv: [10.2, 12.8], uOff: 0.04 })
+  k.box('granite', b.w + 0.2, baseH, b.d + 0.2, cx, baseH / 2, cz, { color: '#5e5954', uv: 2.5 })
+  k.box('granite', b.w + 0.3, 0.3, b.d + 0.3, cx, baseH + 0.15, cz, { color: '#3d3a37', uv: 2.5 })
+  // aluminium fins
+  for (let i = 0; i <= 4; i++) {
+    const x = cx - b.w / 2 + (i * b.w) / 4
+    k.box('steel', 0.1, b.h - baseH - 0.3, 0.35, x, baseH + (b.h - baseH) / 2, F + 0.17, { color: '#b5b9bc', uv: 0 })
+  }
+  // crown + roof plant
+  k.box('steel', b.w + 0.2, 0.9, b.d + 0.2, cx, b.h + 0.45, cz, { color: '#9da2a6', uv: 0 })
+  k.box('concrete', 4, 1.6, 3.5, cx - 2, b.h + 1.6, cz - 1, { color: '#8c8a86' })
+  // lobby: glass doors in a bronze frame, lit
+  k.box('shopGlow', 5.2, 2.9, 0.04, cx, 1.5, F + 0.11)
+  addFigure(k, cx + 1.6, 0, F + 0.15, false, '#2c2b2e')
+  k.box('glassClear', 5.2, 2.9, 0.02, cx, 1.5, F + 0.2, { uv: 0 })
+  for (const x of [-2.6, -1.3, 0, 1.3, 2.6]) k.box('steel', 0.08, 2.95, 0.08, cx + x, 1.5, F + 0.22, { color: '#8a6a3a', uv: 0 })
+  k.box('steel', 5.3, 0.1, 0.1, cx, 2.98, F + 0.22, { color: '#8a6a3a', uv: 0 })
+  // canopy + columns (obstacles at ±3.1, z -3.2)
+  k.box('steel', 6.4, 0.42, 2.1, cx, 3.55, F + 1.0, { color: '#2a2c30', uv: 0 })
+  k.box('bulb', 5.8, 0.02, 1.6, cx, 3.33, F + 1.0, { uv: 0 })
+  for (const x of [-3.1, 3.1]) k.cyl('granite', 0.18, 0.18, 3.5, 14, cx + x, 1.75, F + 1.8, { color: '#d9d2c6', uv: 2 })
+  // planters with clipped shrubs (obstacles at ±4.4, z -3.4)
+  for (const x of [-4.4, 4.4]) {
+    k.box('granite', 1.0, 0.8, 1.0, cx + x, 0.4, F + 1.6, { color: '#cfc7ba', uv: 2 })
+    k.box('concrete', 0.9, 0.04, 0.9, cx + x, 0.81, F + 1.6, { color: '#4a3a2c', uv: 2 })
+    for (let i = 0; i < 4; i++)
+      leaves.push({
+        x: cx + x + (rand() - 0.5) * 0.4,
+        y: 1.1 + i * 0.28,
+        z: F + 1.6 + (rand() - 0.5) * 0.4,
+        s: 0.48 - i * 0.07,
+        c: new THREE.Color().setHSL(0.3, 0.42, 0.22 + rand() * 0.05),
+      })
+  }
+  // antenna mast
+  k.cyl('steel', 0.06, 0.1, 4, 6, cx + 2.5, b.h + 2, cz + 4, { color: '#7d8287' })
+}
+
+// ------------------------------------------------------------------ assembly
+
+function CoffeeSteam() {
+  const b = BUILDINGS.coffee
   const steam = useRef<THREE.Group>(null!)
   useFrame(({ clock }) => {
     steam.current.children.forEach((c, i) => {
-      const t = (clock.elapsedTime * 0.5 + i / 3) % 1
-      c.position.y = 1.4 + t * 1.6
-      c.scale.setScalar(0.3 + t * 0.5)
-      ;((c as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - t)
+      const t = (clock.elapsedTime * 0.4 + i / 3) % 1
+      c.position.y = t * 1.8
+      c.position.x = Math.sin(t * 3 + i) * 0.15
+      c.scale.setScalar(0.25 + t * 0.55)
+      ;((c as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.32 * (1 - t)
     })
   })
   return (
-    <group position={[b.x, 0, F - b.d / 2]}>
-      <mesh position={[0, b.h / 2, 0]} castShadow receiveShadow>
-        <boxGeometry args={[b.w, b.h, b.d]} />
-        <meshStandardMaterial color="#c8644a" roughness={0.9} />
-      </mesh>
-      {/* brick courses */}
-      {Array.from({ length: 9 }).map((_, i) => (
-        <mesh key={i} position={[0, 3.6 + i * 0.32, b.d / 2 + 0.01]}>
-          <boxGeometry args={[b.w, 0.03, 0.02]} />
-          <meshBasicMaterial color="#a94f3b" />
-        </mesh>
-      ))}
-      <mesh position={[0, b.h + 0.2, 0]}>
-        <boxGeometry args={[b.w + 0.4, 0.4, b.d + 0.4]} />
-        <meshStandardMaterial color="#7a3340" />
-      </mesh>
-      {/* storefront window */}
-      <mesh position={[-2.2, 1.55, b.d / 2 + 0.03]}>
-        <boxGeometry args={[4.6, 2.2, 0.06]} />
-        <meshStandardMaterial color="#ffd7a1" emissive="#ffb066" emissiveIntensity={1.4} />
-      </mesh>
-      <mesh position={[-2.2, 1.55, b.d / 2 + 0.07]}>
-        <boxGeometry args={[0.08, 2.2, 0.04]} />
-        <meshStandardMaterial color="#3a2232" />
-      </mesh>
-      {/* silhouettes of customers inside */}
-      {[-3.4, -1.3].map((x, i) => (
-        <mesh key={i} position={[x, 1.2, b.d / 2 + 0.065]}>
-          <capsuleGeometry args={[0.22, 0.5, 4, 8]} />
-          <meshBasicMaterial color="#7a3a3a" transparent opacity={0.55} />
-        </mesh>
-      ))}
-      {/* door */}
-      <mesh position={[doorX, 1.25, b.d / 2 + 0.03]}>
-        <boxGeometry args={[1.5, 2.5, 0.08]} />
-        <meshStandardMaterial color="#3a2232" />
-      </mesh>
-      <mesh position={[doorX, 1.4, b.d / 2 + 0.08]}>
-        <boxGeometry args={[1.1, 1.8, 0.03]} />
-        <meshStandardMaterial color="#ffe2b8" emissive="#ffb066" emissiveIntensity={1.2} />
-      </mesh>
-      {/* striped awning */}
-      {Array.from({ length: 10 }).map((_, i) => (
-        <mesh key={i} position={[-b.w / 2 + 0.5 + i, 3.1, b.d / 2 + 0.75]} rotation={[0.45, 0, 0]} castShadow>
-          <boxGeometry args={[1, 0.06, 1.6]} />
-          <meshStandardMaterial color={i % 2 ? '#fff1de' : '#ff7a59'} />
-        </mesh>
-      ))}
-      {/* sign */}
-      <mesh position={[0, 4.6, b.d / 2 + 0.12]}>
-        <boxGeometry args={[7.2, 1.3, 0.2]} />
-        <meshStandardMaterial color="#2a1830" />
-      </mesh>
-      <Text font={FONTS.display} position={[0, 4.72, b.d / 2 + 0.24]} fontSize={0.62} color="#ffe1b0" anchorX="center" anchorY="middle">
-        Kaapi Katte
-      </Text>
-      <Text font={FONTS.sans} position={[0, 4.18, b.d / 2 + 0.24]} fontSize={0.17} color="#ff9a6b" anchorX="center" anchorY="middle" letterSpacing={0.35}>
-        FILTER KAAPI · IDLI VADA · WIFI
-      </Text>
-      {/* giant rooftop cup */}
-      <group position={[3.2, b.h + 0.4, 1]}>
-        <mesh position={[0, 0.7, 0]} castShadow>
-          <cylinderGeometry args={[0.9, 0.65, 1.4, 16]} />
-          <meshStandardMaterial color="#fff1de" />
-        </mesh>
-        <mesh position={[0, 0.85, 0]}>
-          <cylinderGeometry args={[0.93, 0.93, 0.35, 16]} />
-          <meshStandardMaterial color="#ff7a59" />
-        </mesh>
-        <mesh position={[0.95, 0.75, 0]} rotation={[0, 0, Math.PI / 2]}>
-          <torusGeometry args={[0.32, 0.09, 8, 16]} />
-          <meshStandardMaterial color="#fff1de" />
-        </mesh>
-        <group ref={steam}>
-          {[0, 1, 2].map((i) => (
-            <mesh key={i} position={[(i - 1) * 0.25, 1.4, 0]}>
-              <sphereGeometry args={[0.35, 8, 8]} />
-              <meshBasicMaterial color="#fff" transparent opacity={0.4} depthWrite={false} />
-            </mesh>
-          ))}
-        </group>
-      </group>
-      {/* sidewalk café tables */}
-      {[-3.6, -1.2].map((x) => (
-        <group key={x} position={[x, 0, b.d / 2 + 2.2]}>
-          <mesh position={[0, 0.75, 0]} castShadow>
-            <cylinderGeometry args={[0.45, 0.45, 0.06, 16]} />
-            <meshStandardMaterial color="#fff1de" />
-          </mesh>
-          <mesh position={[0, 0.38, 0]}>
-            <cylinderGeometry args={[0.04, 0.04, 0.75, 6]} />
-            <meshStandardMaterial color="#2c2140" />
-          </mesh>
-        </group>
-      ))}
-    </group>
-  )
-}
-
-function Garage() {
-  const b = BUILDINGS.cowork
-  return (
-    <group position={[b.x, 0, F - b.d / 2]}>
-      <mesh position={[0, b.h / 2, 0]} castShadow receiveShadow>
-        <boxGeometry args={[b.w, b.h, b.d]} />
-        <meshStandardMaterial color="#4c6b78" roughness={0.75} metalness={0.15} />
-      </mesh>
-      {/* corrugated ribs */}
-      {Array.from({ length: 26 }).map((_, i) => (
-        <mesh key={i} position={[-b.w / 2 + 0.25 + i * 0.5, b.h / 2 + 1.6, b.d / 2 + 0.02]}>
-          <boxGeometry args={[0.08, b.h - 3.2, 0.06]} />
-          <meshStandardMaterial color="#3e5a66" />
-        </mesh>
-      ))}
-      {/* sawtooth roof */}
-      {[-4, 0, 4].map((x) => (
-        <mesh key={x} position={[x, b.h + 0.8, 0]} rotation={[0, 0, Math.PI / 4]} castShadow>
-          <boxGeometry args={[2.3, 2.3, b.d - 0.4]} />
-          <meshStandardMaterial color="#3a5561" />
-        </mesh>
-      ))}
-      {/* upper windows */}
-      {[-4.2, -1.4, 1.4, 4.2].map((x, i) => (
-        <mesh key={x} position={[x, 6.4, b.d / 2 + 0.05]}>
-          <boxGeometry args={[2.2, 1.6, 0.06]} />
-          <meshStandardMaterial color="#cdfaf3" emissive={i === 2 ? '#2b4a52' : '#8ff0e2'} emissiveIntensity={1.1} />
-        </mesh>
-      ))}
-      {/* roll-up garage door, half open, warm light spilling out */}
-      <mesh position={[0, 1.9, b.d / 2 + 0.02]}>
-        <boxGeometry args={[4.6, 3.8, 0.06]} />
-        <meshStandardMaterial color="#1b2a30" />
-      </mesh>
-      <mesh position={[0, 0.75, b.d / 2 + 0.05]}>
-        <boxGeometry args={[4.2, 1.5, 0.03]} />
-        <meshStandardMaterial color="#ffe3b3" emissive="#ffbf73" emissiveIntensity={1.8} />
-      </mesh>
-      {Array.from({ length: 6 }).map((_, i) => (
-        <mesh key={i} position={[0, 1.75 + i * 0.34, b.d / 2 + 0.06]}>
-          <boxGeometry args={[4.2, 0.28, 0.05]} />
-          <meshStandardMaterial color={i % 2 ? '#d8e4e6' : '#c3d2d6'} />
-        </mesh>
-      ))}
-      {/* neon sign */}
-      <mesh position={[0, 4.75, b.d / 2 + 0.1]}>
-        <boxGeometry args={[6.6, 1.25, 0.14]} />
-        <meshStandardMaterial color="#152227" />
-      </mesh>
-      <Text font={FONTS.sans} position={[0, 4.85, b.d / 2 + 0.2]} fontSize={0.72} color="#7ff5e6" anchorX="center" anchorY="middle" letterSpacing={0.14} outlineWidth={0.02} outlineColor="#2ee6d0" outlineOpacity={0.5}>
-        JUGAAD LABS
-      </Text>
-      <Text font={FONTS.mono} position={[0, 4.32, b.d / 2 + 0.2]} fontSize={0.16} color="#ffd166" anchorX="center" anchorY="middle" letterSpacing={0.3}>
-        CO-WORKING · DAY PASSES · SHIP IT
-      </Text>
-      {/* bike rack */}
-      {[4.2, 4.9, 5.6].map((x) => (
-        <mesh key={x} position={[x, 0.45, b.d / 2 + 1.4]}>
-          <torusGeometry args={[0.35, 0.04, 6, 16, Math.PI]} />
-          <meshStandardMaterial color="#ffd166" />
+    <group ref={steam} position={[b.x + 3.2, b.h + 2.2, F - b.d / 2 + 1.2]}>
+      {[0, 1, 2].map((i) => (
+        <mesh key={i}>
+          <sphereGeometry args={[0.35, 8, 8]} />
+          <meshBasicMaterial color="#e9e6e0" transparent opacity={0.3} depthWrite={false} />
         </mesh>
       ))}
     </group>
   )
 }
 
-function VCTower() {
+function Beacon() {
   const b = BUILDINGS.vc
-  const beacon = useRef<THREE.MeshBasicMaterial>(null!)
+  const mat = useRef<THREE.MeshBasicMaterial>(null!)
   useFrame(({ clock }) => {
-    beacon.current.color.setScalar(0).setRGB(1, 0.2 + 0.1 * Math.sin(clock.elapsedTime * 3), 0.3)
-    beacon.current.opacity = 0.5 + 0.5 * Math.max(0, Math.sin(clock.elapsedTime * 2.5))
+    mat.current.opacity = 0.25 + 0.75 * Math.max(0, Math.sin(clock.elapsedTime * 2.5))
   })
-  const floors = Math.floor((b.h - 4) / 1.6)
   return (
-    <group position={[b.x, 0, F - b.d / 2]}>
-      <mesh position={[0, b.h / 2, 0]} castShadow receiveShadow>
-        <boxGeometry args={[b.w, b.h, b.d]} />
-        <meshStandardMaterial color="#232b4a" roughness={0.25} metalness={0.6} />
+    <mesh position={[b.x + 2.5, b.h + 4.1, F - b.d / 2 + 4]}>
+      <sphereGeometry args={[0.16, 10, 10]} />
+      <meshBasicMaterial ref={mat} color="#ff2a2a" transparent toneMapped={false} />
+    </mesh>
+  )
+}
+
+function Awning() {
+  const b = BUILDINGS.coffee
+  const tex = useMemo(() => {
+    const t = awningTexture('#2f6b4f', '#efe6d2').clone()
+    t.repeat.set(3, 1)
+    t.needsUpdate = true
+    return t
+  }, [])
+  return (
+    <group position={[b.x - 2.2, 3.05, F + 0.75]} rotation={[0.42, 0, 0]}>
+      <mesh castShadow receiveShadow>
+        <boxGeometry args={[4.9, 0.04, 1.55]} />
+        <meshStandardMaterial map={tex} roughness={0.95} />
       </mesh>
-      {/* glass floors */}
-      {Array.from({ length: floors }).map((_, i) => (
-        <mesh key={i} position={[0, 4.6 + i * 1.6, b.d / 2 + 0.03]}>
-          <boxGeometry args={[b.w - 0.8, 0.9, 0.05]} />
-          <meshStandardMaterial
-            color="#33406b"
-            emissive={(i * 7) % 5 === 0 ? '#22284a' : i % 3 === 0 ? '#9fd4ff' : '#ffd38a'}
-            emissiveIntensity={0.75}
-            metalness={0.5}
-            roughness={0.2}
-          />
-        </mesh>
-      ))}
-      {/* mullions */}
-      {Array.from({ length: 7 }).map((_, i) => (
-        <mesh key={i} position={[-b.w / 2 + 0.4 + i * ((b.w - 0.8) / 6), b.h / 2 + 2, b.d / 2 + 0.07]}>
-          <boxGeometry args={[0.12, b.h - 4, 0.06]} />
-          <meshStandardMaterial color="#c9a95c" metalness={0.8} roughness={0.3} />
-        </mesh>
-      ))}
-      {/* stone base + canopy */}
-      <mesh position={[0, 1.7, b.d / 2 + 0.04]}>
-        <boxGeometry args={[b.w, 3.4, 0.1]} />
-        <meshStandardMaterial color="#e9dccb" roughness={0.6} />
-      </mesh>
-      <mesh position={[0, 3.55, b.d / 2 + 1]} castShadow>
-        <boxGeometry args={[6.4, 0.2, 2]} />
-        <meshStandardMaterial color="#1a1f36" metalness={0.5} roughness={0.3} />
-      </mesh>
-      <Text font={FONTS.display} position={[0, 3.56, b.d / 2 + 2.02]} fontSize={0.3} color="#ffd166" anchorX="center" anchorY="middle" letterSpacing={0.12}>
-        KAVERI RIDGE CAPITAL
-      </Text>
-      {/* gold doors */}
-      <mesh position={[0, 1.4, b.d / 2 + 0.1]}>
-        <boxGeometry args={[2.6, 2.8, 0.08]} />
-        <meshStandardMaterial color="#c9a95c" metalness={0.9} roughness={0.25} />
-      </mesh>
-      {[-0.62, 0.62].map((x) => (
-        <mesh key={x} position={[x, 1.35, b.d / 2 + 0.15]}>
-          <boxGeometry args={[1.05, 2.45, 0.03]} />
-          <meshStandardMaterial color="#fff4d6" emissive="#ffcf7a" emissiveIntensity={1.1} />
-        </mesh>
-      ))}
-      {/* columns */}
-      {[-3.1, 3.1].map((x) => (
-        <mesh key={x} position={[x, 1.75, b.d / 2 + 1.8]} castShadow>
-          <cylinderGeometry args={[0.18, 0.18, 3.5, 12]} />
-          <meshStandardMaterial color="#e9dccb" />
-        </mesh>
-      ))}
-      {/* big rooftop logo */}
-      <Text font={FONTS.display} position={[0, b.h - 1.6, b.d / 2 + 0.1]} fontSize={1.05} color="#ffd166" anchorX="center" anchorY="middle">
-        KRC
-      </Text>
-      {/* antenna */}
-      <mesh position={[2.5, b.h + 2, -1]}>
-        <cylinderGeometry args={[0.06, 0.1, 4, 6]} />
-        <meshStandardMaterial color="#1a1f36" />
-      </mesh>
-      <mesh position={[2.5, b.h + 4.1, -1]}>
-        <sphereGeometry args={[0.22, 10, 10]} />
-        <meshBasicMaterial ref={beacon} color="#ff3355" transparent toneMapped={false} />
-      </mesh>
-      {/* planters */}
-      {[-4.4, 4.4].map((x) => (
-        <group key={x} position={[x, 0, b.d / 2 + 1.6]}>
-          <mesh position={[0, 0.4, 0]}>
-            <boxGeometry args={[1, 0.8, 1]} />
-            <meshStandardMaterial color="#e9dccb" />
-          </mesh>
-          <mesh position={[0, 1.4, 0]}>
-            <coneGeometry args={[0.45, 1.6, 6]} />
-            <meshStandardMaterial color="#2f6f5a" flatShading />
-          </mesh>
-        </group>
-      ))}
     </group>
   )
 }
 
 export function Buildings() {
+  const { parts, leaves } = useMemo(() => {
+    const rand = mulberry32(hashStr('venues-v2'))
+    const k = new Kit()
+    const leaves: Leaf[] = []
+    buildCoffee(k, rand)
+    buildCowork(k)
+    buildVC(k, leaves, rand)
+    return { parts: k.build(), leaves }
+  }, [])
+  const vc = BUILDINGS.vc
+  const cw = BUILDINGS.cowork
+  const cf = BUILDINGS.coffee
   return (
     <group>
-      <CoffeeShop />
-      <Garage />
-      <VCTower />
+      <KitMeshes parts={parts} />
+      <Foliage leaves={leaves} />
+      <Awning />
+      <CoffeeSteam />
+      <Beacon />
+      {/* signs (wording unchanged) */}
+      <Text font={FONTS.display} position={[cf.x, 4.72, F + 0.24]} fontSize={0.62} color="#ffe6bf" anchorX="center" anchorY="middle">
+        Kaapi Katte
+      </Text>
+      <Text font={FONTS.sans} position={[cf.x, 4.18, F + 0.24]} fontSize={0.17} color="#f0b070" anchorX="center" anchorY="middle" letterSpacing={0.35}>
+        FILTER KAAPI · IDLI VADA · WIFI
+      </Text>
+      <Text font={FONTS.sans} position={[cw.x, 4.85, F + 0.23]} fontSize={0.72} color="#c9fff4" anchorX="center" anchorY="middle" letterSpacing={0.14}>
+        JUGAAD LABS
+      </Text>
+      <Text font={FONTS.mono} position={[cw.x, 4.32, F + 0.23]} fontSize={0.16} color="#ffd98a" anchorX="center" anchorY="middle" letterSpacing={0.3}>
+        CO-WORKING · DAY PASSES · SHIP IT
+      </Text>
+      <Text font={FONTS.display} position={[vc.x, 3.56, F + 2.07]} fontSize={0.3} color="#e8d3a0" anchorX="center" anchorY="middle" letterSpacing={0.12}>
+        KAVERI RIDGE CAPITAL
+      </Text>
+      <Text font={FONTS.display} position={[vc.x, vc.h - 1.6, F + 0.38]} fontSize={1.05} color="#f2e2b8" anchorX="center" anchorY="middle">
+        KRC
+      </Text>
       <DoorMarker x={DOORS[0].x} color="#ff8a5b" label="WALK IN" />
       <DoorMarker x={DOORS[1].x} color="#4fd1c5" label="WALK IN" />
       <DoorMarker x={DOORS[2].x} color="#ffd166" label="PITCH MEETING" />
