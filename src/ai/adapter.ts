@@ -144,7 +144,9 @@ void probe()
 
 export function useAIMode() {
   const { live, model } = useAIStatus()
-  return live ? { label: `Gemini · ${model ?? 'live'}`, live: true } : { label: 'Scripted AI', live: false }
+  if (!live) return { label: 'Scripted AI', live: false }
+  const name = (model ?? 'live').replace(/^google\//, '')
+  return { label: /gemini/i.test(name) ? `Gemini · ${name}` : `Live AI · ${name}`, live: true }
 }
 
 // ────────────────────────────────────────────────────────────── Facade with fallback

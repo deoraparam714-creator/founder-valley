@@ -19,6 +19,28 @@ import { cleanIdea, MAX_IDEA_CARDS, RefusedIdea, runSurface, SURFACES, type Mode
 export type Env = Record<string, string | undefined>
 
 export const DEFAULT_MODEL = 'gemini-2.5-flash'
+
+/**
+ * Which service the key belongs to. A Google AI Studio key (AIza…) calls Gemini
+ * directly; an OpenRouter key (sk-or-…) calls the same Gemini models through
+ * OpenRouter, billed to the OpenRouter credit. Either name works for either key.
+ */
+export interface Setup {
+  kind: 'google' | 'openrouter'
+  key: string
+  model: string
+}
+export function setupFrom(env: Env): Setup | null {
+  const key = (env.OPENROUTER_API_KEY || env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '')
+  if (!key) return null
+  const kind = env.OPENROUTER_API_KEY || /^sk-or-/i.test(key) ? 'openrouter' : 'google'
+  let model = (env.AI_MODEL || env.GEMINI_MODEL || DEFAULT_MODEL).trim()
+  if (kind === 'openrouter' && !model.includes('/')) model = `google/${model}`
+  if (kind === 'google') model = model.replace(/^google\//, '')
+  return { kind, key, model }
+}
+const googleBase = (env: Env) => (env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/$/, '')
+const routerBase = (env: Env) => (env.OPENROUTER_BASE_URL || 'https://openrouter.ai').replace(/\/$/, '')
 const MAX_BODY = 96_000
 const CARD_IDS = new Set([...CARDS, ...CARDS_CH2].map((c) => c.id))
 
@@ -57,10 +79,45 @@ async function errorStatus(res: Response): Promise<string> {
   }
 }
 
-/** Models this key can call that can generate text, for the setup check. */
-async function listModels(env: Env): Promise<{ ok: boolean; status?: number; code?: string; models?: string[] }> {
-  const base = (env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/$/, '')
-  const res = await fetch(`${base}/v1beta/models?pageSize=200`, { headers: { 'x-goog-api-key': env.GEMINI_API_KEY!.trim() } })
+let verified: { at: number; ok: boolean; reason?: Problem } | null = null
+type Problem = 'key' | 'model' | 'credit'
+
+/**
+ * Does the service accept this key, and offer the configured model? Both checks are
+ * free. Cached per server for 10 minutes (2 minutes after a failure).
+ */
+async function verifySetup(env: Env, s: Setup): Promise<{ ok: boolean; reason?: Problem }> {
+  const now = Date.now()
+  if (verified && now - verified.at < (verified.ok ? 600_000 : 120_000)) return verified
+  try {
+    if (s.kind === 'openrouter') {
+      const k = await fetch(`${routerBase(env)}/api/v1/key`, { headers: { authorization: `Bearer ${s.key}` } })
+      if (k.status === 401 || k.status === 403) verified = { at: now, ok: false, reason: 'key' }
+      else if (!k.ok) return { ok: true } // can't tell right now
+      else {
+        const info: any = (await k.json())?.data
+        const left = info?.limit_remaining
+        if (typeof left === 'number' && left <= 0) verified = { at: now, ok: false, reason: 'credit' }
+        else {
+          const m = await fetch(`${routerBase(env)}/api/v1/models/${s.model}/endpoints`)
+          verified = m.status === 404 ? { at: now, ok: false, reason: 'model' } : { at: now, ok: true }
+        }
+      }
+      return verified
+    }
+    const r = await listModels(env, s)
+    if (!r.ok && r.status && r.status < 500 && r.status !== 429) verified = { at: now, ok: false, reason: 'key' }
+    else if (r.ok && r.models && !r.models.includes(s.model)) verified = { at: now, ok: false, reason: 'model' }
+    else verified = { at: now, ok: true }
+  } catch {
+    return { ok: true } // can't tell right now: let the game try, it falls back per call anyway
+  }
+  return verified
+}
+
+/** Google only: models this key can call that can generate text, for the setup check. */
+async function listModels(env: Env, s: Setup): Promise<{ ok: boolean; status?: number; code?: string; models?: string[] }> {
+  const res = await fetch(`${googleBase(env)}/v1beta/models?pageSize=200`, { headers: { 'x-goog-api-key': s.key } })
   if (!res.ok) return { ok: false, status: res.status, code: await errorStatus(res) }
   const j: any = await res.json()
   const models = (j?.models ?? [])
@@ -71,24 +128,49 @@ async function listModels(env: Env): Promise<{ ok: boolean; status?: number; cod
   return { ok: true, models }
 }
 
-export function geminiCall(env: Env): ModelCall {
-  const key = env.GEMINI_API_KEY!.trim()
-  const model = (env.GEMINI_MODEL || DEFAULT_MODEL).trim()
-  const base = (env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/$/, '')
+const parseJSON = (text: string) => JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ''))
+
+/** The model call for whichever service the key belongs to. */
+export function modelCall(env: Env, s: Setup): ModelCall {
   return async (system, user, opts) => {
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs)
     try {
+      if (s.kind === 'openrouter') {
+        const body: Record<string, unknown> = {
+          model: s.model,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+          temperature: opts.temperature,
+          max_tokens: opts.maxOutputTokens,
+          response_format: { type: 'json_object' },
+        }
+        if (/2\.5-flash/.test(s.model)) body.reasoning = { max_tokens: 0 } // fast, and no hidden thinking tokens to pay for
+        const res = await fetch(`${routerBase(env)}/api/v1/chat/completions`, {
+          method: 'POST',
+          signal: ctrl.signal,
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${s.key}`, 'x-title': 'Founder Valley' },
+          body: JSON.stringify(body),
+        })
+        if (!res.ok) throw new GeminiError(res.status, await errorStatus(res))
+        const json: any = await res.json()
+        if (json?.error) throw new GeminiError(Number(json.error.code) || 502, '')
+        const text: string | undefined = json?.choices?.[0]?.message?.content
+        if (!text) throw new Error(`OpenRouter returned no text (${json?.choices?.[0]?.finish_reason ?? 'unknown'})`)
+        return parseJSON(text)
+      }
       const generationConfig: Record<string, unknown> = {
         responseMimeType: 'application/json',
         temperature: opts.temperature,
         maxOutputTokens: opts.maxOutputTokens,
       }
-      if (/2\.5-flash/.test(model)) generationConfig.thinkingConfig = { thinkingBudget: 0 } // fast, and no hidden thinking tokens to pay for
-      const res = await fetch(`${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      if (/2\.5-flash/.test(s.model)) generationConfig.thinkingConfig = { thinkingBudget: 0 } // fast, and no hidden thinking tokens to pay for
+      const res = await fetch(`${googleBase(env)}/v1beta/models/${encodeURIComponent(s.model)}:generateContent`, {
         method: 'POST',
         signal: ctrl.signal,
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': s.key },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: system }] },
           contents: [{ role: 'user', parts: [{ text: user }] }],
@@ -99,7 +181,7 @@ export function geminiCall(env: Env): ModelCall {
       const json: any = await res.json()
       const text: string | undefined = json?.candidates?.[0]?.content?.parts?.map((p: any) => p?.text ?? '').join('')
       if (!text) throw new Error(`Gemini returned no text (${json?.candidates?.[0]?.finishReason ?? json?.promptFeedback?.blockReason ?? 'unknown'})`)
-      return JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ''))
+      return parseJSON(text)
     } finally {
       clearTimeout(timer)
     }
@@ -220,23 +302,32 @@ function parseRequest(body: any): SurfaceRequest | null {
 // ────────────────────────────────────────────────────────────── handler
 
 export async function handleAI(req: Request, env: Env): Promise<Response> {
-  const live = !!env.GEMINI_API_KEY?.trim()
+  const setup = setupFrom(env)
+  const live = !!setup
 
   // The game asks once at startup whether live AI is switched on.
   if (req.method === 'GET') {
-    const model = live ? (env.GEMINI_MODEL || DEFAULT_MODEL).trim() : null
-    // Setup check: /api/ai?check=1 asks Google which models this key can use (rate-limited, costs nothing).
-    if (live && new URL(req.url).searchParams.has('check')) {
+    if (!setup) return reply(200, { live: false, model: null })
+    const model = setup.model
+    const via = setup.kind
+    // Setup check: /api/ai?check=1 re-checks the key now and, for Google, lists its models (rate-limited, costs nothing).
+    if (new URL(req.url).searchParams.has('check')) {
       const who = await visitorId(req, env)
       const ok = await withinLimits(env, [{ key: `fv:check:${who}:${new Date().toISOString().slice(0, 16)}`, limit: 5, ttl: 120 }]).catch(() => false)
       if (!ok) return reply(429, { error: 'rate limited' })
+      verified = null
       try {
-        return reply(200, { live, model, check: await listModels(env) })
+        const v = await verifySetup(env, setup)
+        return reply(200, { live: v.ok, model, via, check: setup.kind === 'google' ? await listModels(env, setup) : { ok: v.ok, problem: v.reason } })
       } catch {
-        return reply(200, { live, model, check: { ok: false } })
+        return reply(200, { live, model, via, check: { ok: false } })
       }
     }
-    return reply(200, { live, model })
+    const v = await verifySetup(env, setup)
+    const service = setup.kind === 'openrouter' ? 'OpenRouter' : 'Google'
+    const problem =
+      v.reason === 'key' ? `${service} rejected the key` : v.reason === 'credit' ? 'the OpenRouter key has no credit left' : v.reason === 'model' ? `model ${model} is not available` : undefined
+    return reply(200, { live: v.ok, model, via, ...(problem ? { problem } : {}) })
   }
   if (req.method !== 'POST') return reply(405, { error: 'method' }, { allow: 'GET, POST' })
   if (!sameSite(req, env)) return reply(403, { error: 'origin' })
@@ -273,7 +364,7 @@ export async function handleAI(req: Request, env: Env): Promise<Response> {
   }
 
   try {
-    const data = await runSurface(request, geminiCall(env))
+    const data = await runSurface(request, modelCall(env, setup!))
     return reply(200, { data })
   } catch (err) {
     if (err instanceof RefusedIdea) return reply(422, { error: 'refused' })

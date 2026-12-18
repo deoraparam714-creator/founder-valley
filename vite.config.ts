@@ -48,7 +48,7 @@ function aiEndpoint(env: Record<string, string>): Plugin {
 
 /** Only the variables the AI handler reads. */
 function pick(src: Record<string, string | undefined>) {
-  const keys = ['GEMINI_API_KEY', 'GEMINI_MODEL', 'GEMINI_BASE_URL', 'AI_ALLOWED_ORIGINS', 'AI_IP_PER_MINUTE', 'AI_IP_PER_DAY', 'AI_DAILY_CAP', 'AI_SALT', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'KV_REST_API_URL', 'KV_REST_API_TOKEN']
+  const keys = ['GEMINI_API_KEY', 'GEMINI_MODEL', 'GEMINI_BASE_URL', 'OPENROUTER_API_KEY', 'OPENROUTER_BASE_URL', 'AI_MODEL', 'AI_ALLOWED_ORIGINS', 'AI_IP_PER_MINUTE', 'AI_IP_PER_DAY', 'AI_DAILY_CAP', 'AI_SALT', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'KV_REST_API_URL', 'KV_REST_API_TOKEN']
   return Object.fromEntries(keys.filter((k) => src[k] !== undefined).map((k) => [k, src[k]!]))
 }
 
