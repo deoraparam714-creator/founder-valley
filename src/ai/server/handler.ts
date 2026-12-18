@@ -73,7 +73,13 @@ async function errorStatus(res: Response): Promise<string> {
   try {
     const j: any = await res.json()
     const s = String(j?.error?.status ?? '')
-    return /^[A-Z_]{3,40}$/.test(s) ? s : ''
+    if (/^[A-Z_]{3,40}$/.test(s)) return s
+    // OpenRouter explains in words ("No endpoints found…"). Keep it short and plain; drop anything key-like.
+    const m = String(j?.error?.message ?? '')
+      .replace(/(sk-or-|AIza)[\w-]+/g, '[key]')
+      .replace(/[^\w\s.,:;()'\/-]/g, '')
+      .slice(0, 180)
+    return m.trim()
   } catch {
     return ''
   }
