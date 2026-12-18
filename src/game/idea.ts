@@ -10,7 +10,7 @@ import { hashStr } from './rng'
 import type { DecisionCard, Founder, VenueId } from './types'
 
 /** Bump when the rewrite prompt changes, so old cached rewrites are dropped. */
-const PROMPT_VERSION = 1
+const PROMPT_VERSION = 2
 
 /**
  * Requests in the order cards are met: the first card of every venue first.

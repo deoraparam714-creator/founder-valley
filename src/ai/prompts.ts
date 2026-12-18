@@ -180,8 +180,9 @@ For each card you receive, write a new version about the player's startup. Rules
 1. Keep the same dilemma and the same trade-off. Each option must still mean the same decision and lead to the same kind of consequence, because the game's numbers for each option do not change.
 2. Keep every rupee amount, percentage, user count and time period exactly as written in the original, in the same form (for example ₹80 L stays ₹80 L, 20% stays 20%).
 3. Change the details to fit the idea: who the customers are, what the product does, what the first sale looks like, who the competitor is, what the team builds. Names of people may change but must be fictional and Indian. Do not name real companies, funds, colleges, media outlets or people.
-4. Keep the original ids for every card and option. Keep lengths close to the original: scenario under 75 words, label under 14 words, preview under 30 words, outcome under 55 words.
-5. Spoken style: short sentences, no emojis, no markdown, no slashes or arrows, rupees only, never dollars.
+4. Rewrite the title, the kicker and every option's label, preview and outcome as well, not only the scenario. Each option must match the new scenario: if the scenario says the surprise customers are hospital canteens, the pivot option says hospital canteens, not small businesses; if the business has hubs, the option says hubs, not outlets. Only the numbers stay word for word.
+5. Keep the original ids for every card and option. Keep lengths close to the original: scenario under 75 words, label under 14 words, preview under 30 words, outcome under 55 words.
+6. Spoken style: short sentences, no emojis, no markdown, no slashes or arrows, rupees only, never dollars.
 If the idea is not a startup or business, or is hateful, sexual, violent or illegal, return {"ok": false} and nothing else.
 Respond with JSON only: {"ok": true, "cards": [{"id": string, "title": string, "kicker": string, "scenario": string, "options": [{"id": string, "label": string, "preview": string, "outcome": string}]}]}`
 
