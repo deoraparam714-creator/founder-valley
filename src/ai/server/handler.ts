@@ -29,15 +29,18 @@ export interface Setup {
   kind: 'google' | 'openrouter'
   key: string
   model: string
+  /** true when AI_MODEL / GEMINI_MODEL names the model; otherwise the newest Gemini Flash is picked */
+  pinned: boolean
 }
 export function setupFrom(env: Env): Setup | null {
   const key = (env.OPENROUTER_API_KEY || env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '')
   if (!key) return null
   const kind = env.OPENROUTER_API_KEY || /^sk-or-/i.test(key) ? 'openrouter' : 'google'
+  const pinned = !!(env.AI_MODEL || env.GEMINI_MODEL)?.trim()
   let model = (env.AI_MODEL || env.GEMINI_MODEL || DEFAULT_MODEL).trim()
   if (kind === 'openrouter' && !model.includes('/')) model = `google/${model}`
   if (kind === 'google') model = model.replace(/^google\//, '')
-  return { kind, key, model }
+  return { kind, key, model, pinned }
 }
 const googleBase = (env: Env) => (env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/$/, '')
 const routerBase = (env: Env) => (env.OPENROUTER_BASE_URL || 'https://openrouter.ai').replace(/\/$/, '')
@@ -85,40 +88,70 @@ async function errorStatus(res: Response): Promise<string> {
   }
 }
 
-let verified: { at: number; ok: boolean; reason?: Problem } | null = null
 type Problem = 'key' | 'model' | 'credit'
+interface Verdict {
+  ok: boolean
+  reason?: Problem
+  /** the model calls will use */
+  model: string
+}
+let verified: (Verdict & { at: number }) | null = null
 
 /**
- * Does the service accept this key, and offer the configured model? Both checks are
- * free. Cached per server for 10 minutes (2 minutes after a failure).
+ * Newest plain Gemini Flash in a model list ("gemini-3-flash" beats "gemini-2.5-flash";
+ * a stable release beats a preview of the same version; no lite, image or audio variants).
  */
-async function verifySetup(env: Env, s: Setup): Promise<{ ok: boolean; reason?: Problem }> {
+export function newestFlash(ids: string[], prefix: string): string | null {
+  const re = new RegExp(`^${prefix.replace('/', '\\/')}gemini-(\\d+(?:\\.\\d+)?)-flash(-preview(?:-[\\w-]+)?)?$`)
+  const found = ids
+    .map((id) => ({ id, m: re.exec(id) }))
+    .filter((x): x is { id: string; m: RegExpExecArray } => !!x.m)
+    .map((x) => ({ id: x.id, v: Number(x.m[1]), preview: !!x.m[2] }))
+    .sort((a, b) => b.v - a.v || Number(a.preview) - Number(b.preview) || a.id.length - b.id.length)
+  return found[0]?.id ?? null
+}
+
+/** Ids of the models the service offers (Google: those this key can call). */
+async function modelIds(env: Env, s: Setup): Promise<{ ok: boolean; status?: number; ids: string[] }> {
+  if (s.kind === 'openrouter') {
+    const res = await fetch(`${routerBase(env)}/api/v1/models`)
+    if (!res.ok) return { ok: false, status: res.status, ids: [] }
+    const j: any = await res.json()
+    return { ok: true, ids: (j?.data ?? []).map((m: any) => String(m?.id ?? '')).filter((id: string) => id.startsWith('google/gemini')) }
+  }
+  const r = await listModels(env, s)
+  return { ok: r.ok, status: r.status, ids: r.models ?? [] }
+}
+
+/**
+ * Does the service accept this key, have credit, and offer a model? Picks the model
+ * calls will use. All checks are free. Cached per server for 10 minutes (2 after a failure).
+ */
+async function verifySetup(env: Env, s: Setup): Promise<Verdict> {
   const now = Date.now()
   if (verified && now - verified.at < (verified.ok ? 600_000 : 120_000)) return verified
+  const done = (v: Verdict) => ((verified = { ...v, at: now }), v)
   try {
     if (s.kind === 'openrouter') {
       const k = await fetch(`${routerBase(env)}/api/v1/key`, { headers: { authorization: `Bearer ${s.key}` } })
-      if (k.status === 401 || k.status === 403) verified = { at: now, ok: false, reason: 'key' }
-      else if (!k.ok) return { ok: true } // can't tell right now
-      else {
-        const info: any = (await k.json())?.data
-        const left = info?.limit_remaining
-        if (typeof left === 'number' && left <= 0) verified = { at: now, ok: false, reason: 'credit' }
-        else {
-          const m = await fetch(`${routerBase(env)}/api/v1/models/${s.model}/endpoints`)
-          verified = m.status === 404 ? { at: now, ok: false, reason: 'model' } : { at: now, ok: true }
-        }
+      if (k.status === 401 || k.status === 403) return done({ ok: false, reason: 'key', model: s.model })
+      if (k.ok) {
+        const left = (await k.json())?.data?.limit_remaining
+        if (typeof left === 'number' && left <= 0) return done({ ok: false, reason: 'credit', model: s.model })
       }
-      return verified
     }
-    const r = await listModels(env, s)
-    if (!r.ok && r.status && r.status < 500 && r.status !== 429) verified = { at: now, ok: false, reason: 'key' }
-    else if (r.ok && r.models && !r.models.includes(s.model)) verified = { at: now, ok: false, reason: 'model' }
-    else verified = { at: now, ok: true }
+    const list = await modelIds(env, s)
+    if (!list.ok) {
+      if (s.kind === 'google' && list.status && list.status < 500 && list.status !== 429) return done({ ok: false, reason: 'key', model: s.model })
+      return { ok: true, model: s.model } // can't tell right now: let the game try, it falls back per call anyway
+    }
+    if (list.ids.includes(s.model)) return done({ ok: true, model: s.model })
+    if (s.pinned) return done({ ok: false, reason: 'model', model: s.model })
+    const pick = newestFlash(list.ids, s.kind === 'openrouter' ? 'google/' : '')
+    return done(pick ? { ok: true, model: pick } : { ok: false, reason: 'model', model: s.model })
   } catch {
-    return { ok: true } // can't tell right now: let the game try, it falls back per call anyway
+    return { ok: true, model: s.model }
   }
-  return verified
 }
 
 /** Google only: models this key can call that can generate text, for the setup check. */
@@ -137,14 +170,14 @@ async function listModels(env: Env, s: Setup): Promise<{ ok: boolean; status?: n
 const parseJSON = (text: string) => JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ''))
 
 /** The model call for whichever service the key belongs to. */
-export function modelCall(env: Env, s: Setup): ModelCall {
+export function modelCall(env: Env, s: Setup, model: string = s.model): ModelCall {
   return async (system, user, opts) => {
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs)
     try {
       if (s.kind === 'openrouter') {
         const body: Record<string, unknown> = {
-          model: s.model,
+          model,
           messages: [
             { role: 'system', content: system },
             { role: 'user', content: user },
@@ -153,7 +186,8 @@ export function modelCall(env: Env, s: Setup): ModelCall {
           max_tokens: opts.maxOutputTokens,
           response_format: { type: 'json_object' },
         }
-        if (/2\.5-flash/.test(s.model)) body.reasoning = { max_tokens: 0 } // fast, and no hidden thinking tokens to pay for
+        // Fast, and as few hidden thinking tokens to pay for as the model allows.
+        body.reasoning = /2\.5-flash/.test(model) ? { max_tokens: 0 } : { effort: 'low', exclude: true }
         const res = await fetch(`${routerBase(env)}/api/v1/chat/completions`, {
           method: 'POST',
           signal: ctrl.signal,
@@ -172,8 +206,10 @@ export function modelCall(env: Env, s: Setup): ModelCall {
         temperature: opts.temperature,
         maxOutputTokens: opts.maxOutputTokens,
       }
-      if (/2\.5-flash/.test(s.model)) generationConfig.thinkingConfig = { thinkingBudget: 0 } // fast, and no hidden thinking tokens to pay for
-      const res = await fetch(`${googleBase(env)}/v1beta/models/${encodeURIComponent(s.model)}:generateContent`, {
+      // Fast, and as few hidden thinking tokens to pay for as the model allows.
+      if (/2\.5-flash/.test(model)) generationConfig.thinkingConfig = { thinkingBudget: 0 }
+      else if (/gemini-[3-9]/.test(model)) generationConfig.thinkingConfig = { thinkingLevel: 'low' }
+      const res = await fetch(`${googleBase(env)}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST',
         signal: ctrl.signal,
         headers: { 'content-type': 'application/json', 'x-goog-api-key': s.key },
@@ -314,9 +350,8 @@ export async function handleAI(req: Request, env: Env): Promise<Response> {
   // The game asks once at startup whether live AI is switched on.
   if (req.method === 'GET') {
     if (!setup) return reply(200, { live: false, model: null })
-    const model = setup.model
     const via = setup.kind
-    // Setup check: /api/ai?check=1 re-checks the key now and, for Google, lists its models (rate-limited, costs nothing).
+    // Setup check: /api/ai?check=1 re-checks the key now and lists the Gemini models on offer (rate-limited, costs nothing).
     if (new URL(req.url).searchParams.has('check')) {
       const who = await visitorId(req, env)
       const ok = await withinLimits(env, [{ key: `fv:check:${who}:${new Date().toISOString().slice(0, 16)}`, limit: 5, ttl: 120 }]).catch(() => false)
@@ -324,12 +359,14 @@ export async function handleAI(req: Request, env: Env): Promise<Response> {
       verified = null
       try {
         const v = await verifySetup(env, setup)
-        return reply(200, { live: v.ok, model, via, check: setup.kind === 'google' ? await listModels(env, setup) : { ok: v.ok, problem: v.reason } })
+        const list = await modelIds(env, setup)
+        return reply(200, { live: v.ok, model: v.model, via, check: { ok: v.ok, problem: v.reason, gemini: list.ids.slice(0, 40) } })
       } catch {
-        return reply(200, { live, model, via, check: { ok: false } })
+        return reply(200, { live, model: setup.model, via, check: { ok: false } })
       }
     }
     const v = await verifySetup(env, setup)
+    const model = v.model
     const service = setup.kind === 'openrouter' ? 'OpenRouter' : 'Google'
     const problem =
       v.reason === 'key' ? `${service} rejected the key` : v.reason === 'credit' ? 'the OpenRouter key has no credit left' : v.reason === 'model' ? `model ${model} is not available` : undefined
@@ -370,7 +407,9 @@ export async function handleAI(req: Request, env: Env): Promise<Response> {
   }
 
   try {
-    const data = await runSurface(request, modelCall(env, setup!))
+    const v = await verifySetup(env, setup!)
+    if (!v.ok) return reply(503, { error: 'not available', detail: v.reason })
+    const data = await runSurface(request, modelCall(env, setup!, v.model))
     return reply(200, { data })
   } catch (err) {
     if (err instanceof RefusedIdea) return reply(422, { error: 'refused' })
