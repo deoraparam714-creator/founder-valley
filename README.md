@@ -24,17 +24,26 @@ Open the URL Vite prints (default http://localhost:5173). Works on laptops/deskt
 
 ## Live AI with Gemini (optional)
 
-Without a key the game runs on scripted AI and is complete. With a Gemini key it writes market news, the investor meeting and Prof. Meera's debrief live, and it unlocks **Your own startup** (below).
+Without a key the game runs on scripted AI and is complete. With a key it writes market news, the investor meeting and Prof. Meera's debrief live, and it unlocks **Your own startup** (below).
 
 **The key never goes to the browser.** The game calls its own endpoint, `/api/ai`, and only that server code holds the key. On Vercel the endpoint is `api/ai.ts`, an Edge Function. Locally the Vite dev server runs the same code.
+
+**Two kinds of key work, in the same `GEMINI_API_KEY` setting:**
+
+- **OpenRouter** (starts with `sk-or-`): Gemini through OpenRouter, billed to your OpenRouter credit. This is what the live site uses.
+- **Google AI Studio** (starts with `AIza`): Gemini directly from Google.
+
+**The model picks itself.** Gemini models get retired; 2.5 Flash already has. Unless you set `AI_MODEL` (for example `google/gemini-3.8-flash`), the server asks the service which Gemini models it offers and uses the newest stable Flash. This check is free and cached for 10 minutes. When the game loads, the server also checks that the key works and has credit, so the title screen only says **Gemini** when calls will actually succeed.
+
+**Setup check:** open `/api/ai?check=1` on your site. It shows whether the key works, which model is in use, its price, and the Gemini models on offer. It never shows the key.
 
 ### On Vercel (recommended, works from a tablet browser)
 
 1. Sign in at vercel.com with GitHub. Choose **Add New → Project** and import `founder-valley`. The build settings come from `vercel.json`.
-2. Before you click Deploy, open **Environment Variables** and add `GEMINI_API_KEY` with your key. Optional: `GEMINI_MODEL` (default `gemini-2.5-flash`) and the limits below.
-3. Deploy and open the link. The title screen shows **● Gemini · gemini-2.5-flash** and a **Your own startup** field. If it says Scripted AI, the key is missing. If you add or change a variable after deploying, redeploy (Deployments → ⋯ → Redeploy), because variables apply to new deployments only.
+2. Before you click Deploy, open **Environment Variables** and add `GEMINI_API_KEY` with your key. Optional: `AI_MODEL` and the limits below.
+3. Deploy and open the link. The title screen shows **● Gemini · gemini-…** and a **Your own startup** field. If it says Scripted AI, open `/api/ai?check=1` to see why. If you add or change a variable after deploying, redeploy (Deployments → ⋯ → Redeploy), because variables apply to new deployments only.
 
-Never name the variable `VITE_GEMINI_KEY`: anything starting with `VITE_` is copied into the game's files. The build now stops with an error if that old name is set.
+Never name the variable `VITE_GEMINI_KEY`: anything starting with `VITE_` is copied into the game's files. The build stops with an error if that old name is set.
 
 ### Locally
 
@@ -48,11 +57,21 @@ npm run dev
 - **Same-site only.** The endpoint only answers requests from the page the game is served from (or `AI_ALLOWED_ORIGINS`).
 - **No free chatbot.** The browser never sends prompt text, only game data. The server builds every prompt itself, for five fixed purposes, with a cap on answer length. That makes the endpoint useless for anything except playing the game.
 - **Rate limits.** Per visitor: `AI_IP_PER_MINUTE` (default 30) and `AI_IP_PER_DAY` (default 600, high enough for a classroom behind one school network). For everyone together: `AI_DAILY_CAP` (default 6,000 calls a day). Visitors are counted by a hashed IP address. Without a shared store, each Vercel server keeps its own count, so treat these as best-effort. Add a free Upstash Redis database (Vercel's Upstash integration, or `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`) to make them exact.
-- **The hard stop is on Google's side.** In Google Cloud Console, restrict the API key to the Generative Language API, lower its requests-per-day quota, and set a budget alert under Billing. Nothing in this code can spend past a Google quota.
+- **The hard stop is on the provider's side.** On OpenRouter, give the key a credit limit (Settings → API Keys → edit the key); when it is used up, the game says Scripted AI and keeps working. With a Google key, restrict it to the Generative Language API, lower its requests-per-day quota, and set a budget alert under Billing. Nothing in this code can spend past those limits.
 
-### Cost
+### Cost and speed (measured on the live site, December 2026)
 
-These are estimates from Gemini 2.5 Flash list prices; check the current price list. A standard playthrough makes about 8–10 calls, roughly ₹1.5–2 ($0.02). A first playthrough with **Your own startup** adds five card rewrites, about ₹4 ($0.05) in all. Replays of the same idea on the same device reuse the rewrites for free. At the default daily cap the most it can spend is roughly $20–25 a day.
+With `google/gemini-3.8-flash` on OpenRouter ($0.825 per million input tokens, $4.125 per million output):
+
+| | Calls | Approx. cost |
+| --- | --- | --- |
+| Standard playthrough (news, investor meeting, debrief) | 8–10 | ₹3 ($0.035) |
+| First playthrough with Your own startup (adds five card rewrites) | 13–15 | ₹7 ($0.08) |
+| Replay of the same idea on the same device | 8–10 | ₹3 (rewrites are reused) |
+
+These are estimates from prompt and answer sizes, not billing data. So $1,000 covers roughly 12,000 own-startup playthroughs. At the default daily cap of 6,000 calls the most it can spend is roughly $35 a day.
+
+Measured response times: market news about 3s, Vikram's questions about 9s, his verdict about 5s, the debrief about 6s, and each batch of rewritten cards 5–15s. The five batches run in parallel from the moment you enter Bengaluru, so they are usually ready before you reach the first door.
 
 Every call has a timeout, server-side JSON validation and a **fallback to the scripted provider** for that surface, so a bad key, a quota hit, an outage or malformed JSON never breaks a run.
 
@@ -186,8 +205,8 @@ Multiplayer, accounts, backend, saving, character customization beyond origin + 
 - **No music or sound effects**, only narration.
 - **Balance has been simulated, not playtested.** A headless sim of 12,000 runs with life mode on: random play gets funded ~22% (Student) / ~34% (Ex-Big Tech), thoughtful play ~80% / ~72%, "take the money, hype the pitch, smoke and scroll" ~10% / ~15%. Burnout hits about 1% of random Students and 11–18% of the naive players; thoughtful players never burn out in the sim. Of funded runs, thoughtful play reaches a finished villa about 95% (Student) / 57% (Ex-Big Tech) of the time.
 - **Where the time goes.** Each decision is about 48 words of setup, 51 words of options and 24 words of outcome: roughly 40–55 seconds with narration. Walking is a few seconds with the go-to bar. The partner meeting is 2–3 minutes and the debrief 2–3 minutes.
-- **Not yet run against real Gemini.** No key was available while building. The whole live path (browser → `/api/ai` → request checks → limits → prompt → validation → game) was tested against a stand-in server that answers in Gemini's exact response format, including refusals, rewrites that change a number, malformed answers, outages, rate limits and the daily cap. The prompts themselves still need tuning against real Gemini output. Expect some rewritten cards to be rejected by the number check at first, which only means those cards play in their standard version.
-- **Not yet deployed to Vercel.** The endpoint was bundled the way Edge Functions are and run with standard web requests, but not on Vercel itself.
+- **Live AI was tested on the deployed site with real Gemini** (through OpenRouter): 75 card rewrites across three ideas, all keeping their numbers, plus a full playthrough where every live feature answered. Failure paths (refused ideas, number changes, malformed answers, outages, rate limits, the daily cap, a bad key, no credit, a retired model) were tested against stand-in servers. The direct Google key path was tested only against a stand-in.
+- **Rewritten titles are sometimes unchanged.** Gemini occasionally keeps a card's original title (for example "The Angel at the Corner Table") while rewriting the story under it.
 - Card content is fixed: 12 cards, each seen at most once per run. Replays reuse the same cards, with different market events, VC question order and outcomes.
 - Dev builds expose `window.__game` / `window.__player` for automated playtesting (stripped from production builds).
 
