@@ -30,12 +30,16 @@ export type SurfaceRequest =
   | { surface: 'vcVerdict'; ctx: GameContext; answers: VCAnswer[] }
   | { surface: 'ideaCards'; idea: string; origin: string; cardIds: string[] }
 
-/** Server-side timeouts per surface. The browser waits a little longer than these. */
+/**
+ * Server-side timeouts per surface (measured live: market ~3s, VC questions ~9s,
+ * verdict ~5s, debrief ~6s, a card batch 5-15s). Vercel Edge must start answering
+ * within 25s. The browser waits a little longer than these.
+ */
 export const SURFACE_OPTS: Record<Surface, CallOpts> = {
-  market: { maxOutputTokens: 600, timeoutMs: 9000, temperature: 0.85 },
-  vcQuestions: { maxOutputTokens: 1800, timeoutMs: 12000, temperature: 0.85 },
-  vcVerdict: { maxOutputTokens: 700, timeoutMs: 9000, temperature: 0.7 },
-  debrief: { maxOutputTokens: 1800, timeoutMs: 14000, temperature: 0.7 },
+  market: { maxOutputTokens: 600, timeoutMs: 12000, temperature: 0.85 },
+  vcQuestions: { maxOutputTokens: 1800, timeoutMs: 20000, temperature: 0.85 },
+  vcVerdict: { maxOutputTokens: 700, timeoutMs: 14000, temperature: 0.7 },
+  debrief: { maxOutputTokens: 1800, timeoutMs: 20000, temperature: 0.7 },
   ideaCards: { maxOutputTokens: 4000, timeoutMs: 22000, temperature: 0.8 },
 }
 

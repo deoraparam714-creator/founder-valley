@@ -112,12 +112,14 @@ export function newestFlash(ids: string[], prefix: string): string | null {
 }
 
 /** Ids of the models the service offers (Google: those this key can call). */
-async function modelIds(env: Env, s: Setup): Promise<{ ok: boolean; status?: number; ids: string[] }> {
+async function modelIds(env: Env, s: Setup): Promise<{ ok: boolean; status?: number; ids: string[]; pricing?: Record<string, unknown> }> {
   if (s.kind === 'openrouter') {
     const res = await fetch(`${routerBase(env)}/api/v1/models`)
     if (!res.ok) return { ok: false, status: res.status, ids: [] }
     const j: any = await res.json()
-    return { ok: true, ids: (j?.data ?? []).map((m: any) => String(m?.id ?? '')).filter((id: string) => id.startsWith('google/gemini')) }
+    const gem = (j?.data ?? []).filter((m: any) => String(m?.id ?? '').startsWith('google/gemini'))
+    const pricing = Object.fromEntries(gem.map((m: any) => [String(m.id), { prompt: m?.pricing?.prompt, completion: m?.pricing?.completion }]))
+    return { ok: true, ids: gem.map((m: any) => String(m.id)), pricing }
   }
   const r = await listModels(env, s)
   return { ok: r.ok, status: r.status, ids: r.models ?? [] }
@@ -360,7 +362,9 @@ export async function handleAI(req: Request, env: Env): Promise<Response> {
       try {
         const v = await verifySetup(env, setup)
         const list = await modelIds(env, setup)
-        return reply(200, { live: v.ok, model: v.model, via, check: { ok: v.ok, problem: v.reason, gemini: list.ids.slice(0, 40) } })
+        // USD per token for the model in use (OpenRouter publishes it), to estimate cost per playthrough
+        const price = list.pricing?.[v.model]
+        return reply(200, { live: v.ok, model: v.model, via, check: { ok: v.ok, problem: v.reason, price, gemini: list.ids.slice(0, 40) } })
       } catch {
         return reply(200, { live, model: setup.model, via, check: { ok: false } })
       }
