@@ -212,6 +212,7 @@ export function StreetIntro() {
   }
   const text =
     `Namaste, ${founder.name.split(' ')[0]}! I'm Professor Meera Iyer, and I'll be your mentor. Welcome to Koramangala. ` +
+    (founder.idea ? `So, you're building this: ${founder.idea.replace(/[.!?]+$/, '')}. Good. Every decision today is about that. ` : '') +
     `You have ${runwayLabel(start.runway)} months of runway. Kaapi Katte is where you talk money and people, Jugaad Labs is where you build, ` +
     `and Kaveri Ridge Capital is where you pitch. Close a round above ${millions(start.valuation)} before the money runs out. ` +
     (touch ? 'Drag anywhere to walk, or tap a place at the bottom to go straight there.' : 'Walk with W A S D, or click a place at the bottom to go straight there.')

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { aiMode } from '../ai/adapter'
+import { useAIMode } from '../ai/adapter'
 import { millions, money, STAT_META } from '../game/format'
 import { ORIGINS } from '../game/origins'
 import { VISIBLE_KEYS } from '../game/sim'
@@ -110,6 +110,7 @@ function Stat({ k, value }: { k: keyof Resources; value: number }) {
 }
 
 export function HUD() {
+  const aiMode = useAIMode()
   const stats = useGame((s) => s.stats)
   const founder = useGame((s) => s.founder)
   const month = useGame((s) => s.month)
@@ -190,7 +191,7 @@ export function HUD() {
           <VoiceToggle />
           <div
             className={`glass shrink-0 rounded-full px-3 py-1.5 compact:hidden font-mono text-[10px] font-bold tracking-[0.15em] whitespace-nowrap ${aiMode.live ? 'text-teal' : 'text-cream/60'}`}
-            title={aiMode.live ? 'Gemini is generating market events, VC questions and the debrief.' : 'Running on scripted AI. Add VITE_GEMINI_KEY to .env.local for live generation.'}
+            title={aiMode.live ? 'Gemini is generating market events, VC questions and the debrief.' : 'Running on scripted AI. Set GEMINI_API_KEY on the server for live generation.'}
           >
             ● {aiMode.label.toUpperCase()}
           </div>

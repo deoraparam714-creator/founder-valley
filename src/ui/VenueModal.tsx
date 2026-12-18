@@ -54,7 +54,11 @@ export function VenueModal() {
   const leave = useGame((s) => s.leaveVenue)
   const venue = VENUES[venueId]
   const touch = useIsTouch()
-  const card = cardId ? cardById(cardId) : null
+  const ideaCard = useGame((s) => (cardId ? s.ideaCards[cardId] : undefined))
+  const pending = useGame((s) => !!cardId && s.ideaPending.includes(cardId))
+  const idea = useGame((s) => s.founder?.idea)
+  const skipIdea = useGame((s) => s.skipIdeaCard)
+  const card = cardId && !pending ? (ideaCard ?? cardById(cardId)) : null
   // options appear once the mentor has finished setting the scene (or the player skips)
   const [heardFor, setHeardFor] = useState<string | null>(null)
   const heard = !!card && heardFor === card.id
@@ -69,6 +73,10 @@ export function VenueModal() {
 
   useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (pending) {
+        if (e.key === 'Enter' || e.key === 'Escape') skipIdea(cardId!)
+        return
+      }
       if (!card) {
         if (e.key === 'Enter' || e.key === 'Escape') leave()
         return
@@ -90,7 +98,7 @@ export function VenueModal() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [card, result, choose, leave, heard, markHeard])
+  }, [card, result, choose, leave, heard, markHeard, pending, skipIdea, cardId])
 
   const continueLabel = pendingEnd
     ? pendingEnd === 'morale'
@@ -119,7 +127,17 @@ export function VenueModal() {
 
         <div className="glass grain relative overflow-hidden rounded-3xl">
           <div className="h-1.5 w-full" style={{ background: `linear-gradient(90deg, ${venue.color}, transparent)` }} />
-          {!card ? (
+          {pending ? (
+            <div className="p-8 compact:p-5" data-idea-pending>
+              <div className="font-mono text-[11px] font-bold tracking-[0.2em] text-gold">YOUR STARTUP</div>
+              <div className="mt-1 font-display text-[26px] leading-tight font-bold compact:text-[22px]">Prof. Meera is fitting this one to your startup…</div>
+              {idea && <p className="mt-2 text-[14px] text-cream/65 italic">“{idea}”</p>}
+              <div className="mt-5 h-1.5 w-full animate-pulse rounded-full bg-gold/50" />
+              <button onClick={() => skipIdea(cardId!)} className="mt-5 text-[12.5px] text-cream/55 underline underline-offset-2 hover:text-cream">
+                Don't wait, play the standard version{touch ? '' : ' (Enter)'}
+              </button>
+            </div>
+          ) : !card ? (
             <div className="p-8">
               <div className="font-display text-[26px] font-bold">Quiet today.</div>
               <p className="mt-2 text-[15px] text-cream/75">
@@ -131,7 +149,10 @@ export function VenueModal() {
             </div>
           ) : (
             <div className="p-7 compact:p-4">
-              <div className="font-mono text-[11px] font-bold tracking-[0.2em] text-cream/50">{card.kicker.toUpperCase()}</div>
+              <div className="font-mono text-[11px] font-bold tracking-[0.2em] text-cream/50">
+                {card.kicker.toUpperCase()}
+                {ideaCard && <span className="ml-2 text-gold">· YOUR STARTUP</span>}
+              </div>
               <h2 className="mt-1 font-display text-[32px] leading-[1.1] font-bold compact:text-[25px]">{card.title}</h2>
               <div className="mt-4">
                 {result ? (

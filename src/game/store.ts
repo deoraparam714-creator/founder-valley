@@ -2,13 +2,16 @@ import { create } from 'zustand'
 import { ai, type AISource } from '../ai/adapter'
 import type { GameContext } from '../ai/context'
 import type { FinalVerdict } from '../ai/vcRules'
+import { AIHttpError } from '../ai/adapter'
 import { cardById, nextCard } from './cards'
+import { ideaBatches, loadIdeaCache, saveIdeaCache } from './idea'
 import { EVENINGS } from './evening'
 import { initialLife, overnight, type Life, type LifeMeters, type Tier } from './life'
 import { addLife, lifeFromDecision, lifePitch } from './lifeRules'
 import { applyEffect, derive, diffVisible, initialStats, isLost, tickMonths, termsFor } from './sim'
 import type {
   Debrief,
+  DecisionCard,
   DecisionLogEntry,
   EndReason,
   Founder,
@@ -86,6 +89,14 @@ interface GameState {
   /** true once the chapter-2 finale ending is showing */
   epilogue: boolean
 
+  // ---- Your own startup ----
+  /** cards rewritten around the player's idea, by card id */
+  ideaCards: Record<string, DecisionCard>
+  /** card ids whose rewrite is still on its way */
+  ideaPending: string[]
+  /** drop a pending rewrite and play the standard card */
+  skipIdeaCard: (id: string) => void
+
   startRun: (f: Founder) => void
   enterVenue: (v: VenueId) => void
   choose: (optionId: string) => void
@@ -150,6 +161,8 @@ export const useGame = create<GameState>((set, get) => ({
   lifePulse: { id: 0, delta: {} },
   toast: null,
   epilogue: false,
+  ideaCards: {},
+  ideaPending: [],
 
   ctx: () => {
     const s = get()
@@ -206,8 +219,13 @@ export const useGame = create<GameState>((set, get) => ({
       morning: null,
       toast: null,
       epilogue: false,
+      ideaCards: founder.idea ? loadIdeaCache(founder) : {},
+      ideaPending: [],
     })
+    if (founder.idea) void writeIdeaCards(1)
   },
+
+  skipIdeaCard: (id) => set({ ideaPending: get().ideaPending.filter((x) => x !== id) }),
 
   enterVenue: (v) => {
     const s = get()
@@ -224,7 +242,8 @@ export const useGame = create<GameState>((set, get) => ({
   choose: (optionId) => {
     const s = get()
     if (!s.cardId || s.cardResult) return
-    const card = cardById(s.cardId)
+    if (s.ideaPending.includes(s.cardId)) return
+    const card = resolveCard(s, s.cardId)
     const opt = card.options.find((o) => o.id === optionId)!
     const months = opt.months ?? 1
     const before = s.stats
@@ -467,6 +486,7 @@ export const useGame = create<GameState>((set, get) => ({
       transition: s.transition + 1,
     })
     get().showToast('The money has landed. Go home and tell someone.')
+    if (s.founder?.idea) void writeIdeaCards(2)
   },
 
   playAgain: (same) => {
@@ -518,6 +538,52 @@ async function fireMarketEvent() {
 }
 
 export { termsFor }
+
+/** The card as the player sees it: their startup's version when there is one. */
+export function resolveCard(s: { ideaCards: Record<string, DecisionCard> }, id: string): DecisionCard {
+  return s.ideaCards[id] ?? cardById(id)
+}
+
+/** Ask live AI to rewrite this chapter's cards around the player's idea, in parallel batches. */
+async function writeIdeaCards(chapter: 1 | 2) {
+  const start = useGame.getState()
+  const founder = start.founder
+  if (!founder?.idea) return
+  const seed = start.seed
+  const batches = ideaBatches(chapter)
+    .map((b) => b.filter((id) => !start.ideaCards[id] && !start.seen.includes(id)))
+    .filter((b) => b.length)
+  if (!batches.length) return
+  useGame.setState({ ideaPending: [...new Set([...start.ideaPending, ...batches.flat()])] })
+
+  let refused = false
+  let failed = 0
+  await Promise.all(
+    batches.map(async (ids) => {
+      let cards: DecisionCard[] = []
+      try {
+        if (!refused) cards = await ai.ideaCards(founder, ids)
+      } catch (err) {
+        if (err instanceof AIHttpError && err.status === 422) refused = true
+        else failed++
+      }
+      const s = useGame.getState()
+      if (s.seed !== seed) return // a new run started meanwhile
+      const next = { ...s.ideaCards }
+      for (const c of cards) if (s.ideaPending.includes(c.id)) next[c.id] = c
+      useGame.setState({ ideaCards: next, ideaPending: s.ideaPending.filter((id) => !ids.includes(id)) })
+      if (cards.length) saveIdeaCache(founder, next)
+    }),
+  )
+  const s = useGame.getState()
+  if (s.seed !== seed) return
+  if (refused) {
+    useGame.setState({ ideaPending: [] })
+    s.showToast("Prof. Meera couldn't build a story around that idea, so you're playing the standard one.")
+  } else if (failed === batches.length) {
+    s.showToast('Live AI is busy right now, so these dilemmas are the standard ones.')
+  }
+}
 
 /** Is there anything left to do today at any venue? */
 function anyWorkLeft(s: { chapter: 1 | 2; seen: string[] }) {

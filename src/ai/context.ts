@@ -40,7 +40,7 @@ export function runBurnMultiple(ctx: GameContext) {
 export function promptSnapshot(ctx: GameContext) {
   const s = ctx.stats
   return {
-    founder: { name: ctx.founder.name, origin: ORIGINS[ctx.founder.origin].name },
+    founder: { name: ctx.founder.name, origin: ORIGINS[ctx.founder.origin]?.name ?? 'Founder', startupIdea: ctx.founder.idea || undefined },
     month: ctx.month,
     resources: {
       runwayMonths: Number.isFinite(s.runway) ? s.runway : 'default alive (MRR covers burn)',

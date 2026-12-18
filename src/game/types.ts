@@ -69,6 +69,8 @@ export interface DecisionLogEntry {
 export interface Founder {
   name: string
   origin: OriginId
+  /** the player's own startup idea ("your own startup" mode; needs live AI) */
+  idea?: string
 }
 
 // ---- AI contracts (strict JSON) ----

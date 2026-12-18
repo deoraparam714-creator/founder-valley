@@ -6,6 +6,8 @@ Set in **Bengaluru**. You create a founder (an Engineering Student in the hostel
 
 **Life mode.** The company is only half the story. Every evening you go home and choose how to spend it (cook, call your parents, go for a run, a cigarette on the balcony, scroll, keep working), then sleep. Three life meters, **Social, Functional and Emotional**, move with those choices and with your company decisions. Good choices lift your lifestyle tier: clothes, phone, ride and home, from a shared PG room in Koramangala and a city bus pass, through a scooter, a bike and an SUV, up to a German luxury sedan and a villa you watch being built off Sarjapur Road. Bad ones pull it back down, and running a meter to zero is a burnout ending. You can play in **third person or first person**.
 
+**Your own startup.** With live AI switched on, type what you are building on the title screen, and every dilemma, the investor meeting and the debrief are rewritten around your business. The numbers behind each choice stay exactly as tuned.
+
 A run takes about 15–20 minutes with narration (roughly 9–11 in-game days), plus a few minutes more for the funded chapter.
 
 Plays on a laptop (keyboard), a tablet or a phone (touch).
@@ -20,21 +22,39 @@ npm install && npm run dev
 
 Open the URL Vite prints (default http://localhost:5173). Works on laptops/desktops (keyboard) and on phones and tablets (touch joystick). No API keys needed.
 
-## Enable Gemini (optional)
+## Live AI with Gemini (optional)
+
+Without a key the game runs on scripted AI and is complete. With a Gemini key it writes market news, the investor meeting and Prof. Meera's debrief live, and it unlocks **Your own startup** (below).
+
+**The key never goes to the browser.** The game calls its own endpoint, `/api/ai`, and only that server code holds the key. On Vercel the endpoint is `api/ai.ts`, an Edge Function. Locally the Vite dev server runs the same code.
+
+### On Vercel (recommended, works from a tablet browser)
+
+1. Sign in at vercel.com with GitHub. Choose **Add New → Project** and import `founder-valley`. The build settings come from `vercel.json`.
+2. Before you click Deploy, open **Environment Variables** and add `GEMINI_API_KEY` with your key. Optional: `GEMINI_MODEL` (default `gemini-2.5-flash`) and the limits below.
+3. Deploy and open the link. The title screen shows **● Gemini · gemini-2.5-flash** and a **Your own startup** field. If it says Scripted AI, the key is missing. If you add or change a variable after deploying, redeploy (Deployments → ⋯ → Redeploy), because variables apply to new deployments only.
+
+Never name the variable `VITE_GEMINI_KEY`: anything starting with `VITE_` is copied into the game's files. The build now stops with an error if that old name is set.
+
+### Locally
 
 ```bash
-cp .env.example .env.local
-# edit .env.local:
-VITE_GEMINI_KEY=your-key-here
-# optional, defaults to gemini-2.5-flash
-VITE_GEMINI_MODEL=gemini-2.5-flash
+cp .env.example .env.local   # then put your key after GEMINI_API_KEY=
+npm run dev
 ```
 
-Restart `npm run dev`. The HUD badge switches from **SCRIPTED AI** to **GEMINI · <model>**.
+### What protects your credit
 
-> ⚠️ For the prototype, Gemini is called **directly from the browser**, so the key ships in the client bundle. Before anything public, move `GeminiProvider.call()` in `src/ai/adapter.ts` behind a server endpoint.
+- **Same-site only.** The endpoint only answers requests from the page the game is served from (or `AI_ALLOWED_ORIGINS`).
+- **No free chatbot.** The browser never sends prompt text, only game data. The server builds every prompt itself, for five fixed purposes, with a cap on answer length. That makes the endpoint useless for anything except playing the game.
+- **Rate limits.** Per visitor: `AI_IP_PER_MINUTE` (default 30) and `AI_IP_PER_DAY` (default 600, high enough for a classroom behind one school network). For everyone together: `AI_DAILY_CAP` (default 6,000 calls a day). Visitors are counted by a hashed IP address. Without a shared store, each Vercel server keeps its own count, so treat these as best-effort. Add a free Upstash Redis database (Vercel's Upstash integration, or `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`) to make them exact.
+- **The hard stop is on Google's side.** In Google Cloud Console, restrict the API key to the Generative Language API, lower its requests-per-day quota, and set a budget alert under Billing. Nothing in this code can spend past a Google quota.
 
-Every Gemini call has an **8s timeout**, **strict JSON validation**, and a **fallback to the scripted provider** for that surface, so a bad key, an outage or malformed JSON never breaks a run. This was tested with an invalid key: every surface fell back and the run completed.
+### Cost
+
+These are estimates from Gemini 2.5 Flash list prices; check the current price list. A standard playthrough makes about 8–10 calls, roughly ₹1.5–2 ($0.02). A first playthrough with **Your own startup** adds five card rewrites, about ₹4 ($0.05) in all. Replays of the same idea on the same device reuse the rewrites for free. At the default daily cap the most it can spend is roughly $20–25 a day.
+
+Every call has a timeout, server-side JSON validation and a **fallback to the scripted provider** for that surface, so a bad key, a quota hit, an outage or malformed JSON never breaks a run.
 
 ## How to play
 
@@ -83,6 +103,12 @@ They feed back into the company: Functional below 30 costs morale on every decis
 
 **Views and graphics.** `V` or the 1P/3P button switches view; both are remembered. **GFX HIGH/LOW** turns off bloom and shadows and lowers resolution for slower phones. With a scooter or better, the go-to bar rides you to far places instead of walking.
 
+### Your own startup (needs live AI)
+
+On the title screen, type what you are building in one line ("A canteen pre-order app for my college"), or tap an example. Prof. Meera greets you with it, and every dilemma is rewritten around your startup: its customers, its product, its first sale, its competitor. Vikram's questions and her debrief are about your business too.
+
+Only the words change. Each option keeps exactly the effects, timing and concept tags of the scripted card it came from, so the balance and the debrief's lessons stay as tuned. The server rejects any rewrite that changes a rupee amount or a percentage the player decides on, and that card falls back to the standard version. Rewrites start the moment you enter Bengaluru, five requests in parallel, in the order you meet the cards. If you open a door before its card is ready, a short "Prof. Meera is fitting this one to your startup…" screen appears, with a button to play the standard version instead. If Gemini declines the idea (not a business, or hateful or illegal), you are told and play the standard story.
+
 ### Mentor and voice
 
 Prof. Meera Iyer narrates each dilemma, each outcome, the market news and the debrief; Vikram reads his own questions in a deeper voice. Narration uses the browser's built-in speech (no key, no network) and picks an Indian English voice when the device has one. The **VOICE** button in the top-right mutes it; the choice is remembered. Tap her words to finish the text at once; options appear as soon as the text is done.
@@ -101,7 +127,10 @@ The bar at the bottom has one-tap travel to each venue (the founder walks there 
 | 12 decision cards (5 coffee, 5 co-working, 2 VC lobby) | `src/game/cards.ts` |
 | Origins | `src/game/origins.ts` |
 | Game state / loop (Zustand) | `src/game/store.ts` |
-| AI adapter: interface, Mock + Gemini providers, fallback | `src/ai/adapter.ts` |
+| AI adapter: scripted provider, live provider (calls `/api/ai`), fallback | `src/ai/adapter.ts` |
+| Live prompts and validators (shared by server and dev server) | `src/ai/prompts.ts` |
+| AI endpoint: key, limits, request checks | `src/ai/server/handler.ts`, `api/ai.ts` (Vercel) |
+| Your-own-startup batching and cache | `src/game/idea.ts` |
 | VC house rules (scoring, funding thresholds, hard rules) | `src/ai/vcRules.ts` |
 | Scripted content: market events, VC, Professor | `src/ai/mock/*.ts` |
 | 3D world: street, buildings, player, NPCs, camera | `src/world/*` |
@@ -129,7 +158,7 @@ The model writes the words; **the money follows house rules** (`vcRules.ts`). Ge
 
 ## What's mocked vs live
 
-| Surface | Default (no key) | With `VITE_GEMINI_KEY` |
+| Surface | Default (no key) | With `GEMINI_API_KEY` on the server |
 | --- | --- | --- |
 | Market events | Scripted pool of 12, state-conditioned, seeded per run | Gemini, validated and clamped |
 | VC questions + answer choices | Scripted question bank of 12 topics, ranked by your weakest numbers | Gemini |
@@ -137,6 +166,7 @@ The model writes the words; **the money follows house rules** (`vcRules.ts`). Ge
 | VC verdict text | Scripted, assembled from your answers and numbers | Gemini, outcome bounded by house rules |
 | Mentor's debrief | Rule engine over your decision log (10+ concepts) | Gemini, falls back to rules |
 | Free-text VC answers | Heuristic scoring (numbers, substance, honesty, hype penalty) | Same heuristic for the live reaction; Gemini reads the text for the verdict |
+| Your own startup | Not offered | Gemini rewrites the words of every card; effects stay scripted |
 
 ## Cut (on purpose)
 
@@ -156,14 +186,15 @@ Multiplayer, accounts, backend, saving, character customization beyond origin + 
 - **No music or sound effects**, only narration.
 - **Balance has been simulated, not playtested.** A headless sim of 12,000 runs with life mode on: random play gets funded ~22% (Student) / ~34% (Ex-Big Tech), thoughtful play ~80% / ~72%, "take the money, hype the pitch, smoke and scroll" ~10% / ~15%. Burnout hits about 1% of random Students and 11–18% of the naive players; thoughtful players never burn out in the sim. Of funded runs, thoughtful play reaches a finished villa about 95% (Student) / 57% (Ex-Big Tech) of the time.
 - **Where the time goes.** Each decision is about 48 words of setup, 51 words of options and 24 words of outcome: roughly 40–55 seconds with narration. Walking is a few seconds with the go-to bar. The partner meeting is 2–3 minutes and the debrief 2–3 minutes.
-- **Gemini's live path was tested only for its failure mode** (invalid key → fallback). No real key was available in the build environment, so the prompts are written to the contracts but not tuned against live output.
+- **Not yet run against real Gemini.** No key was available while building. The whole live path (browser → `/api/ai` → request checks → limits → prompt → validation → game) was tested against a stand-in server that answers in Gemini's exact response format, including refusals, rewrites that change a number, malformed answers, outages, rate limits and the daily cap. The prompts themselves still need tuning against real Gemini output. Expect some rewritten cards to be rejected by the number check at first, which only means those cards play in their standard version.
+- **Not yet deployed to Vercel.** The endpoint was bundled the way Edge Functions are and run with standard web requests, but not on Vercel itself.
 - Card content is fixed: 12 cards, each seen at most once per run. Replays reuse the same cards, with different market events, VC question order and outcomes.
 - Dev builds expose `window.__game` / `window.__player` for automated playtesting (stripped from production builds).
 
 ## Next steps for the owner (all doable from a tablet)
 
-1. **Put the code on GitHub.** Create an empty repo (github.com/new, no README), give the Claude GitHub App access, and ask Claude Code to push. The commit is ready.
-2. **Share it.** The claude.ai artifact link works today (share it from the artifact page). For a public URL of your own, import the GitHub repo into Vercel or Netlify from the browser: framework Vite, build `npm run build`, output `dist`. Free tiers are enough.
+1. **Code is on GitHub** at `deoraparam714-creator/founder-valley`.
+2. **Share it.** The claude.ai artifact link works today, in scripted mode. For your own public URL with live AI, deploy to Vercel with `GEMINI_API_KEY` (see "Live AI with Gemini"). Netlify or any static host works too, but in scripted mode only. The free tiers are enough.
 3. **Playtest with 5 Indian students and 5 founders.** Watch where they hesitate, which dilemmas they skip, and whether they understand the debrief. Note the voice they hear on their device.
-4. **Decide on live AI later.** Gemini needs a server-side proxy before a public launch (the key must not live in the browser). The scripted version is enough for playtests.
+4. **Protect the credit.** In Google Cloud Console, restrict the key to the Generative Language API, set a requests-per-day quota and a budget alert. Then play one run with your own startup and send Claude anything that reads oddly, so the prompts can be tuned.
 5. **Keep iterating with Claude Code** (claude.ai/code works in a tablet browser): more dilemmas, more Indian scenarios, a Hindi or Kannada option.

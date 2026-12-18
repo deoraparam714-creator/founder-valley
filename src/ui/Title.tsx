@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { aiMode } from '../ai/adapter'
+import { useAIMode } from '../ai/adapter'
+import { cleanIdea, IDEA_MAX } from '../ai/prompts'
 import { millions, money } from '../game/format'
 import { ORIGINS } from '../game/origins'
 import { initialStats } from '../game/sim'
 import { useGame } from '../game/store'
 import type { OriginId } from '../game/types'
 import { isTouch, useIsTouch } from './touch'
+
+const IDEAS = ['A canteen pre-order app for my college', 'UPI savings for gig delivery riders', 'Kannada-first exam prep for Tier-2 students']
 
 const NAMES = ['Maya Okonkwo', 'Leo Park', 'Sam Iyer', 'Ava Lindqvist', 'Theo Marsh', 'Nina Castellanos', 'Ravi Desai', 'Jules Moreau']
 
@@ -14,12 +17,16 @@ export function Title() {
   const startRun = useGame((s) => s.startRun)
   const [origin, setOrigin] = useState<OriginId>(prev?.origin ?? 'student')
   const [name, setName] = useState(prev?.name ?? '')
+  const [idea, setIdea] = useState(prev?.idea ?? '')
+  const aiMode = useAIMode()
   const inputRef = useRef<HTMLInputElement>(null)
   const canStart = name.trim().length >= 2
   const touch = useIsTouch()
 
   const go = () => {
-    if (canStart) startRun({ name: name.trim().slice(0, 24), origin })
+    if (!canStart) return
+    const pitch = aiMode.live ? cleanIdea(idea) : ''
+    startRun({ name: name.trim().slice(0, 24), origin, ...(pitch.length >= 3 ? { idea: pitch } : {}) })
   }
 
   useEffect(() => {
@@ -47,7 +54,7 @@ export function Title() {
             meeting — and find out what a professor thinks of every decision you made.
           </p>
           <div className="mt-7 flex flex-wrap gap-2 text-[12px] text-cream/70">
-            {['10–15 minute runs', 'Runway hits zero → game over', 'Close a seed round → you win', 'A mentor narrates every call'].map((t) => (
+            {['15–20 minute runs', 'Runway hits zero → game over', 'Close a seed round → you win', 'A mentor narrates every call'].map((t) => (
               <span key={t} className="rounded-full border border-cream/15 bg-cream/5 px-3 py-1">
                 {t}
               </span>
@@ -134,6 +141,45 @@ export function Title() {
               Surprise me
             </button>
           </div>
+
+          {aiMode.live && (
+            <div className="anim-fade-up">
+              <label htmlFor="founder-idea" className="mt-6 mb-2 block font-mono text-[11px] font-bold tracking-[0.25em] text-cream/50">
+                03 · YOUR OWN STARTUP <span className="text-cream/35">(OPTIONAL)</span>
+              </label>
+              <textarea
+                id="founder-idea"
+                data-idea
+                rows={2}
+                value={idea}
+                maxLength={IDEA_MAX}
+                onChange={(e) => setIdea(e.target.value.replace(/\n/g, ' '))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    go()
+                  }
+                }}
+                placeholder="What are you building? One line is enough."
+                className="w-full resize-none rounded-xl border border-cream/15 bg-ink/60 px-4 py-3 text-[15px] leading-snug text-cream placeholder:text-cream/30 focus:border-gold focus:outline-none"
+              />
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {IDEAS.map((t) => (
+                  <button
+                    key={t}
+                    onClick={() => setIdea(t)}
+                    className="rounded-full border border-cream/15 bg-cream/5 px-2.5 py-1 text-[11.5px] text-cream/70 hover:bg-cream/10"
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2 text-[12px] leading-snug text-cream/55">
+                Prof. Meera rewrites every dilemma, the investor meeting and her debrief around your idea. The numbers stay the same. Leave it blank for
+                the standard story.
+              </p>
+            </div>
+          )}
 
           <button
             onClick={go}
