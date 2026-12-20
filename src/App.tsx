@@ -1,6 +1,6 @@
 import { KeyboardControls, PerformanceMonitor, type KeyboardControlsEntry } from '@react-three/drei'
 import { Canvas } from '@react-three/fiber'
-import { Suspense, useMemo, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 import * as THREE from 'three'
 import { useGame } from './game/store'
 import { Debrief } from './ui/Debrief'
@@ -24,6 +24,22 @@ import { HomeScreen, MorningReveal } from './ui/HomeScreen'
 import { dprFor, PostFX, useGraphics } from './world/graphics'
 import type { Controls } from './world/Player'
 import { World } from './world/World'
+import { releaseTouchDrive } from './world/drive/input'
+import { releaseStick } from './world/playerState'
+
+/** Every key the movement map listens to. */
+const MOVE_KEYS = ['KeyW', 'ArrowUp', 'KeyS', 'ArrowDown', 'KeyA', 'ArrowLeft', 'KeyD', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyH']
+
+/**
+ * Let go of every movement key and touch control. If the window loses focus while a key is held
+ * (clicking a screen recorder, switching tabs), the browser never sends the key-up, and the founder
+ * would keep walking forever; the same can happen when a panel opens mid-stride.
+ */
+function releaseAllControls() {
+  for (const code of MOVE_KEYS) window.dispatchEvent(new KeyboardEvent('keyup', { code, key: code }))
+  releaseStick()
+  releaseTouchDrive()
+}
 
 const WEBGL = hasWebGL()
 
@@ -46,6 +62,23 @@ export default function App() {
     [],
   )
   const inRun = phase === 'street' || phase === 'venue' || phase === 'vc'
+  useEffect(() => {
+    const onHide = () => {
+      if (document.hidden) releaseAllControls()
+    }
+    window.addEventListener('blur', releaseAllControls)
+    window.addEventListener('pagehide', releaseAllControls)
+    document.addEventListener('visibilitychange', onHide)
+    return () => {
+      window.removeEventListener('blur', releaseAllControls)
+      window.removeEventListener('pagehide', releaseAllControls)
+      document.removeEventListener('visibilitychange', onHide)
+    }
+  }, [])
+  // a place panel, a venue or a scene change also starts with hands off the controls
+  useEffect(() => {
+    releaseAllControls()
+  }, [place, phase])
   // Smoothness first: resolution follows the frame rate between the quality's floor and ceiling,
   // and if it keeps sinking even so, graphics drop to LOW (the GFX toggle can put it back).
   const [perf, setPerf] = useState(1)
