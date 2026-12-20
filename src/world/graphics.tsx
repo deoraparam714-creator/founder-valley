@@ -62,6 +62,13 @@ export function shadowSizeFor(q: Quality) {
   return q === 'high' ? 2048 : 1024
 }
 
+/** City knobs per quality: near-detail radius (m), pedestrians, fog distance scale, real point lights. */
+export function cityDetailFor(q: Quality) {
+  return q === 'high'
+    ? { near: 220, peds: 120, fogScale: 1, lamps: 4, trees: 1 }
+    : { near: 125, peds: 45, fogScale: 0.72, lamps: 2, trees: 0.6 }
+}
+
 /** Bloom tracks the time of day: barely there in daylight, generous on lamps/signs at night. */
 function NightBloom() {
   const ref = useRef<BloomEffect>(null)

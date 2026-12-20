@@ -1,0 +1,326 @@
+/*
+ * Interactive activities (decision cards, evenings, the partner meeting).
+ * Plain CSS: theme colours are repeated as fallbacks so this file never depends on which Tailwind variables were emitted.
+ * Everything that moves is switched off under prefers-reduced-motion (see the bottom of the file).
+ */
+
+.act-touch-none {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.act-pan-y {
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* something new appears: a short springy pop */
+@keyframes actPop {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-1px) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+.act-pop {
+  animation: actPop 0.32s cubic-bezier(0.2, 1.2, 0.4, 1) both;
+}
+
+/* a value changed: bump */
+@keyframes actBump {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.act-bump {
+  animation: actBump 0.26s ease-out;
+}
+
+/* the commit seal */
+@keyframes actSeal {
+  0% {
+    opacity: 0;
+    transform: scale(0.4) rotate(-18deg);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.12) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0);
+  }
+}
+.act-seal {
+  animation: actSeal 0.38s cubic-bezier(0.2, 1.3, 0.4, 1) both;
+}
+@keyframes actRing {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.5);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+}
+.act-ring {
+  animation: actRing 0.6s ease-out both;
+}
+
+/* "drag me" nudge on a handle */
+@keyframes actNudgeX {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  30% {
+    transform: translateX(-7px);
+  }
+  60% {
+    transform: translateX(7px);
+  }
+}
+.act-nudge-x {
+  animation: actNudgeX 1.6s ease-in-out 0.6s 3;
+}
+
+/* unexplored hotspot */
+@keyframes actPing {
+  0% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  80%,
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+.act-ping {
+  animation: actPing 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+/* coin drops into a jar */
+@keyframes actDrop {
+  0% {
+    transform: translateY(-34px);
+    opacity: 0;
+  }
+  55% {
+    transform: translateY(2px);
+    opacity: 1;
+  }
+  75% {
+    transform: translateY(-3px);
+  }
+  100% {
+    transform: none;
+  }
+}
+.act-drop {
+  animation: actDrop 0.36s cubic-bezier(0.3, 0.9, 0.4, 1) both;
+}
+
+/* chat: typing dots, message sent */
+@keyframes actDot {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+.act-dot {
+  animation: actDot 1.1s ease-in-out infinite;
+}
+@keyframes actSend {
+  0% {
+    opacity: 0;
+    transform: translateY(26px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+.act-send {
+  animation: actSend 0.34s cubic-bezier(0.2, 1, 0.3, 1) both;
+}
+
+/* hold meter at the top: tremble */
+@keyframes actShake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-2px) rotate(-0.6deg);
+  }
+  75% {
+    transform: translateX(2px) rotate(0.6deg);
+  }
+}
+.act-shake {
+  animation: actShake 0.18s linear infinite;
+}
+
+/* negotiation: the other side pushes back a little, then settles */
+@keyframes actPushback {
+  0% {
+    transform: translateX(-50%);
+  }
+  35% {
+    transform: translateX(calc(-50% - 10px));
+  }
+  70% {
+    transform: translateX(calc(-50% + 3px));
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+.act-pushback {
+  animation: actPushback 0.55s ease-out;
+}
+
+/* soft glow for the leading jar / bin */
+@keyframes actGlow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 209, 102, 0);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(255, 209, 102, 0.22);
+  }
+}
+.act-glow {
+  animation: actGlow 1.6s ease-in-out infinite;
+}
+
+/* flip cards / doors */
+.act-3d {
+  perspective: 900px;
+}
+.act-flip {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.act-flip.is-flipped {
+  transform: rotateY(180deg);
+}
+.act-face {
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+.act-face-back {
+  transform: rotateY(180deg);
+}
+.act-door {
+  transform-origin: 0% 50%;
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.act-door.is-open {
+  transform: rotateY(-72deg);
+}
+
+/* slide-to-confirm sheen */
+@keyframes actSheen {
+  0% {
+    background-position: -120% 0;
+  }
+  100% {
+    background-position: 220% 0;
+  }
+}
+.act-sheen {
+  background-image: linear-gradient(100deg, transparent 30%, rgba(255, 244, 230, 0.22) 50%, transparent 70%);
+  background-size: 60% 100%;
+  background-repeat: no-repeat;
+  animation: actSheen 2.6s ease-in-out infinite;
+}
+
+/* VC: a reaction chip floats up from the meter */
+@keyframes actFloat {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 4px);
+  }
+  15% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -22px);
+  }
+}
+.act-float {
+  animation: actFloat 1.8s ease-out forwards;
+}
+
+/* an answer card is "delivered" */
+@keyframes actDeliver {
+  0% {
+    transform: none;
+  }
+  40% {
+    transform: translateY(-4px) scale(1.02);
+  }
+  100% {
+    transform: translateY(-14px) scale(0.98);
+    opacity: 0;
+  }
+}
+.act-deliver {
+  animation: actDeliver 0.3s ease-in both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .act-pop,
+  .act-bump,
+  .act-seal,
+  .act-ring,
+  .act-nudge-x,
+  .act-ping,
+  .act-drop,
+  .act-dot,
+  .act-send,
+  .act-shake,
+  .act-pushback,
+  .act-glow,
+  .act-sheen,
+  .act-float,
+  .act-deliver {
+    animation: none !important;
+  }
+  .act-flip,
+  .act-door,
+  .act-motion {
+    transition: none !important;
+  }
+}

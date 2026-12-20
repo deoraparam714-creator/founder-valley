@@ -13,8 +13,23 @@
  */
 import { CARDS } from '../../game/cards'
 import { CARDS_CH2 } from '../../game/cards2'
+import { PLACE_BY_ID } from '../../game/places'
+import { cleanName, cleanText } from '../../live/filter'
 import type { GameContext } from '../context'
-import { cleanIdea, MAX_IDEA_CARDS, RefusedIdea, runSurface, SURFACES, type ModelCall, type Surface, type SurfaceRequest } from '../prompts'
+import {
+  CHAT_CHARS,
+  CHAT_LINES,
+  cleanIdea,
+  MAX_IDEA_CARDS,
+  RefusedIdea,
+  runSurface,
+  SURFACES,
+  type ChatBrief,
+  type ChatLine,
+  type ModelCall,
+  type Surface,
+  type SurfaceRequest,
+} from '../prompts'
 
 export type Env = Record<string, string | undefined>
 
@@ -324,9 +339,45 @@ function cleanAnswers(raw: unknown) {
   return out.every((a) => a.question && a.answer) ? out : null
 }
 
+const fin = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : undefined)
+
+function cleanBrief(raw: any): ChatBrief {
+  if (!raw || typeof raw !== 'object') return {}
+  const time = ['morning', 'day', 'evening', 'night'].includes(raw.time) ? raw.time : undefined
+  const idea = typeof raw.idea === 'string' ? cleanText(cleanIdea(str(raw.idea, 400)), 160) : ''
+  // runway may be Infinity (profitable): JSON turns it into null
+  const runway = raw.runway === null || raw.runway === Infinity ? Infinity : fin(raw.runway, 0, 240)
+  return { day: fin(raw.day, 1, 999), time, cash: fin(raw.cash, -1e5, 1e6), mrr: fin(raw.mrr, 0, 1e5), runway, users: fin(raw.users, 0, 1e8), idea: idea || undefined }
+}
+
+/** The chat surface: a known place, a short conversation ending with the player, nothing else. */
+function parseChat(body: any): SurfaceRequest | null {
+  const placeId = str(body.placeId, 40)
+  if (!PLACE_BY_ID[placeId]) return null
+  const raw: unknown = body.messages
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > CHAT_LINES) return null
+  const messages: ChatLine[] = []
+  for (const m of raw) {
+    const from = m?.from === 'me' ? 'me' : m?.from === 'keeper' ? 'keeper' : null
+    const text = cleanText(str(m?.text, CHAT_CHARS * 2), CHAT_CHARS)
+    if (!from || !text) return null
+    messages.push({ from, text })
+  }
+  if (messages[messages.length - 1].from !== 'me') return null
+  const f = body.founder && typeof body.founder === 'object' ? body.founder : {}
+  return {
+    surface: 'chat',
+    placeId,
+    messages,
+    founder: { name: cleanName(f.name), mode: f.mode === 'learn' ? 'learn' : 'story', origin: f.origin === 'techy' ? 'techy' : 'student' },
+    brief: cleanBrief(body.brief),
+  }
+}
+
 function parseRequest(body: any): SurfaceRequest | null {
   const surface = body?.surface as Surface
   if (!SURFACES.includes(surface)) return null
+  if (surface === 'chat') return parseChat(body)
   if (surface === 'ideaCards') {
     const idea = cleanIdea(str(body.idea, 400))
     const ids: unknown = body.cardIds
@@ -399,11 +450,19 @@ export async function handleAI(req: Request, env: Env): Promise<Response> {
   const day = now.toISOString().slice(0, 10)
   const minute = now.toISOString().slice(0, 16)
   try {
-    const ok = await withinLimits(env, [
+    const hits = [
       { key: `fv:ip:${who}:${minute}`, limit: num(env.AI_IP_PER_MINUTE, 30), ttl: 120 },
       { key: `fv:ip:${who}:${day}`, limit: num(env.AI_IP_PER_DAY, 600), ttl: 90_000 },
       { key: `fv:all:${day}`, limit: num(env.AI_DAILY_CAP, 6000), ttl: 90_000 },
-    ])
+    ]
+    // Keeper chat is the one open-ended surface: its own, tighter caps per visitor.
+    if (request.surface === 'chat') {
+      hits.push(
+        { key: `fv:chat:${who}:${minute}`, limit: num(env.AI_CHAT_PER_MINUTE, 15), ttl: 120 },
+        { key: `fv:chat:${who}:${day}`, limit: num(env.AI_CHAT_PER_DAY, 300), ttl: 90_000 },
+      )
+    }
+    const ok = await withinLimits(env, hits)
     if (!ok) return reply(429, { error: 'rate limited' }, { 'retry-after': '60' })
   } catch (err) {
     console.warn('[ai] limits store failed, refusing:', err instanceof Error ? err.message : err)

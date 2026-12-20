@@ -112,7 +112,7 @@ export function VoiceToggle({ className = '' }: { className?: string }) {
       className={`glass pointer-events-auto flex items-center gap-1.5 rounded-full px-3 py-1.5 font-mono text-[10px] font-bold tracking-[0.15em] ${on ? 'text-gold' : 'text-cream/55'} ${className}`}
     >
       <SpeakerIcon on={on} />
-      {on ? 'VOICE' : 'MUTED'}
+      <span className="compact:hidden">{on ? 'VOICE' : 'MUTED'}</span>
     </button>
   )
 }
@@ -202,6 +202,7 @@ export function StreetIntro() {
   const founder = useGame((s) => s.founder)
   const start = useGame((s) => s.startStats)
   const logLen = useGame((s) => s.log.length)
+  const mode = useGame((s) => s.mode)
   const touch = useIsTouch()
   const [open, setOpen] = useState(() => !introSeen.has(start) && logLen === 0)
   if (!open || !founder) return null
@@ -210,8 +211,15 @@ export function StreetIntro() {
     stopSpeaking()
     setOpen(false)
   }
-  const text =
-    `Namaste, ${founder.name.split(' ')[0]}! I'm Professor Meera Iyer, and I'll be your mentor. Welcome to Koramangala. ` +
+  const first = founder.name.split(' ')[0]
+  const storyText =
+    `Namaste, ${first}! I'm Professor Meera Iyer. Welcome to Bengaluru. Today there's no clock and no investor, just the city. ` +
+    `Ravi's Chai Point is right across the road on Food Street: start there and ask him what's up. Rent a scooter when you're ready to go further. ` +
+    (touch
+      ? 'Drag to walk, tap the yellow button to enter places or drive, and tap the little map for the whole city.'
+      : 'Walk with W A S D, press E to enter places or drive, and M for the map.')
+  const text = mode === 'story' ? storyText :
+    `Namaste, ${first}! I'm Professor Meera Iyer, and I'll be your mentor. Welcome to Koramangala. ` +
     (founder.idea ? `So, you're building this: ${founder.idea.replace(/[.!?]+$/, '')}. Good. Every decision today is about that. ` : '') +
     `You have ${runwayLabel(start.runway)} months of runway. Kaapi Katte is where you talk money and people, Jugaad Labs is where you build, ` +
     `and Kaveri Ridge Capital is where you pitch. Close a round above ${millions(start.valuation)} before the money runs out. ` +

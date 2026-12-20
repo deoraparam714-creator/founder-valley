@@ -15,10 +15,11 @@ import { create } from 'zustand'
 import { cardById } from '../game/cards'
 import type { Debrief, DecisionCard, Founder, MarketEvent, VCAnswer, VCInterrogation } from '../game/types'
 import type { GameContext } from './context'
+import { mockChat } from './mock/chat'
 import { mockDebrief } from './mock/debrief'
 import { mockMarketEvent } from './mock/market'
 import { mockVCQuestions, mockVCVerdict, VC_DOWNGRADE_LINES } from './mock/vc'
-import { SURFACE_OPTS, validIdeaCard, type Surface } from './prompts'
+import { SURFACE_OPTS, validChat, validIdeaCard, type ChatRequest, type Surface } from './prompts'
 import { finalizeVerdict, readiness, type FinalVerdict } from './vcRules'
 
 export type AISource = 'mock' | 'gemini' | 'fallback'
@@ -53,6 +54,12 @@ export class MockProvider implements AIProvider {
   async debrief(ctx: GameContext) {
     await sleep(1600) // the Professor reads your file
     return mockDebrief(ctx)
+  }
+  /** A place's scripted keeper. Takes a moment to "type", longer for longer answers. */
+  async chat(req: ChatRequest): Promise<{ text: string }> {
+    const text = mockChat(req)
+    await sleep(650 + Math.min(1500, text.length * 8))
+    return { text }
   }
 }
 
@@ -103,6 +110,13 @@ export class ProxyProvider implements AIProvider {
   }
   debrief(ctx: GameContext) {
     return this.post<Debrief>('debrief', { ctx })
+  }
+  /** A place's keeper, in character. The server picks the persona from the place id. */
+  async chat(req: ChatRequest): Promise<{ text: string }> {
+    const data = await this.post<{ text: string }>('chat', { placeId: req.placeId, messages: req.messages, founder: req.founder, brief: req.brief })
+    const v = validChat({ reply: data?.text })
+    if (!v) throw new Error('empty reply')
+    return v
   }
   /** Rewrites of existing cards for the player's own startup. Effects always come from the local originals. */
   async ideaCards(founder: Founder, cardIds: string[]): Promise<DecisionCard[]> {
@@ -189,6 +203,15 @@ export const ai = {
   debrief: (ctx: GameContext) => {
     const p = live()
     return withFallback('debrief', p ? () => p.debrief(ctx) : null, () => mock.debrief(ctx))
+  },
+
+  /**
+   * Talk to a place's AI keeper. Live AI when the server has a key, otherwise (or on any error, timeout
+   * or rate limit) the scripted keeper answers, so the counter is never silent.
+   */
+  chat: (req: ChatRequest) => {
+    const p = live()
+    return withFallback('chat', p ? () => p.chat(req) : null, () => mock.chat(req))
   },
 
   /** Your-own-startup cards. Throws when live AI is off or the call fails; the caller keeps the scripted cards. */

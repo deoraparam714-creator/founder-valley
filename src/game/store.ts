@@ -24,6 +24,8 @@ import type {
 } from './types'
 
 export type Phase = 'title' | 'street' | 'venue' | 'vc' | 'home' | 'ending' | 'debrief'
+/** learn: the founder course (decisions, VC, debrief). story: explore the city, no clock, no fail state. */
+export type GameMode = 'learn' | 'story'
 
 export interface HomeActivityResult {
   id: string
@@ -86,6 +88,17 @@ interface GameState {
   /** last life change from a work decision, for the result screen */
   lifePulse: { id: number; delta: Partial<LifeMeters> }
   toast: Toast | null
+  mode: GameMode
+  /** the place panel that is open (a PLACES id), over the street */
+  place: string | null
+  openPlace: (id: string) => void
+  closePlace: () => void
+  /** Story mode: explore with this founder (no company, no clock) */
+  startStory: (f: Founder) => void
+  /** Story mode: change the time of day */
+  setTime: (t: Life['time']) => void
+  /** a place activity nudged the founder's own life meters */
+  applyLife: (d: Partial<LifeMeters>) => void
   /** true once the chapter-2 finale ending is showing */
   epilogue: boolean
 
@@ -160,6 +173,8 @@ export const useGame = create<GameState>((set, get) => ({
   morning: null,
   lifePulse: { id: 0, delta: {} },
   toast: null,
+  mode: 'learn',
+  place: null,
   epilogue: false,
   ideaCards: {},
   ideaPending: [],
@@ -185,9 +200,30 @@ export const useGame = create<GameState>((set, get) => ({
     }
   },
 
+  openPlace: (id) => {
+    const s = get()
+    if (s.phase !== 'street' || s.place) return
+    set({ place: id })
+  },
+  closePlace: () => set({ place: null }),
+
+  startStory: (founder) => {
+    get().startRun({ ...founder, idea: undefined })
+    set({ mode: 'story', life: { ...get().life, time: 'morning' } })
+  },
+
+  setTime: (t) => set({ life: { ...get().life, time: t } }),
+
+  applyLife: (d) => {
+    const s = get()
+    set({ life: addLife(s.life, d), lifePulse: { id: ++pulseId, delta: d } })
+  },
+
   startRun: (founder) => {
     const stats = initialStats(founder)
     set({
+      mode: 'learn',
+      place: null,
       phase: 'street',
       seed: (Math.random() * 1e9) | 0,
       founder,
@@ -230,6 +266,10 @@ export const useGame = create<GameState>((set, get) => ({
   enterVenue: (v) => {
     const s = get()
     if (s.phase !== 'street') return
+    if (s.mode === 'story') {
+      get().openPlace(v)
+      return
+    }
     const life = { ...s.life, time: 'day' as const }
     const next = nextCard(v, s.seen, s.chapter)
     if (v === 'vc' && !next && s.chapter === 1) {
@@ -390,6 +430,7 @@ export const useGame = create<GameState>((set, get) => ({
 
   canEnter: (v) => {
     const s = get()
+    if (s.mode === 'story') return true
     const t = s.life.time
     if (v === 'home') {
       if (t === 'evening') return true
@@ -405,6 +446,10 @@ export const useGame = create<GameState>((set, get) => ({
   enterHome: () => {
     const s = get()
     if (s.phase !== 'street') return
+    if (s.mode === 'story') {
+      get().openPlace('home')
+      return
+    }
     set({ phase: 'home', homeActivity: null, life: { ...s.life, time: 'night' }, transition: s.transition + 1 })
   },
 

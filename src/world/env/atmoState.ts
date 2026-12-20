@@ -19,6 +19,10 @@ export const atmo = {
   sunDir: new THREE.Vector3(-0.8, 0.22, 0.55).normalize(),
   /** the time the blend is heading to */
   time: 'evening' as TimeOfDay,
+  /** current fog end distance (scaled by quality and camera height); geometry beyond it can be hidden */
+  fogFar: 230,
+  /** the fog colour, for materials that do their own haze (the horizon ring) */
+  fogColor: new THREE.Color('#c9d6e1'),
 }
 
 /** Sky dome uniforms (Sky.tsx reads them, Atmosphere.tsx writes them). */

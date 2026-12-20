@@ -2,7 +2,7 @@ import { useFrame } from '@react-three/fiber'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { hashStr, mulberry32 } from '../game/rng'
-import { skyUniforms } from './env/atmoState'
+import { atmo, skyUniforms } from './env/atmoState'
 import { leafTexture } from './textures'
 
 /**
@@ -94,48 +94,100 @@ const _p = new THREE.Vector3()
 const _s = new THREE.Vector3()
 
 /**
- * Distant city: mid-rise blocks in plaster/concrete tones with procedural windows (lit at night, via world-space shader),
- * black rooftop water tanks, aviation lights on the tallest towers, and a band of rain-tree canopy in front.
- * Instanced: ~4 draw calls for the whole skyline.
+ * The horizon ring: the rest of Bengaluru beyond the playable city. Mid-rise blocks in plaster and concrete tones
+ * with procedural windows (lit at night, world-space shader), rooftop water tanks, aviation lights on the tallest
+ * towers and a band of rain-tree canopy, all on a loop 90-220 m outside the city edge. It does its own haze (it sits
+ * far beyond the scene fog), fading toward the fog colour with distance. Instanced: 4 draw calls.
  */
+// city bounds (plan.ts CITY): x -345..345, z -275..290
+const RING_CX = 0
+const RING_CZ = 7
+const RING_AX = 345
+const RING_AZ = 283
+
+/** A point on a rounded-rectangle loop `off` metres outside the city edge, at parameter t in [0, 1). */
+function ringPoint(t: number, off: number): [number, number] {
+  // superellipse (n = 6): hugs the rectangular city edge with soft corners
+  const a = t * Math.PI * 2
+  const c = Math.cos(a)
+  const s = Math.sin(a)
+  const n = 6
+  const x = Math.sign(c) * Math.abs(c) ** (2 / n)
+  const z = Math.sign(s) * Math.abs(s) ** (2 / n)
+  return [RING_CX + x * (RING_AX + off), RING_CZ + z * (RING_AZ + off)]
+}
+
+const HAZE_GLSL = `
+  {
+    float hd = length(vFvW.xz - cameraPosition.xz);
+    float hz = mix(0.3, 0.78, smoothstep(80.0, 650.0, hd));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogC, hz);
+  }
+  #include <dithering_fragment>`
+
+/** Haze toward the fog colour for materials outside the scene fog (world position comes from vFvW). */
+function patchHaze(shader: THREE.WebGLProgramParametersWithUniforms, withWorldPos: boolean) {
+  shader.uniforms.uFogC = { value: atmo.fogColor }
+  if (withWorldPos)
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFvW;').replace(
+      '#include <project_vertex>',
+      `#include <project_vertex>
+      vec4 fvw = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        fvw = instanceMatrix * fvw;
+      #endif
+      vFvW = (modelMatrix * fvw).xyz;`,
+    )
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>\nuniform vec3 uFogC;${withWorldPos ? '\nvarying vec3 vFvW;' : ''}`)
+    .replace('#include <dithering_fragment>', HAZE_GLSL)
+}
+
 export function Skyline() {
   const { boxes, tanks, beacons, trees } = useMemo(() => {
-    const rand = mulberry32(hashStr('skyline'))
+    const rand = mulberry32(hashStr('skyline-ring'))
     const out: SkyBox[] = []
     const tones = ['#c9c0b0', '#b8b2a6', '#d8cfbd', '#a9a59d', '#c4b49a', '#9fa7ab', '#d6c7b4', '#b5a48c']
+    const L = 2 * Math.PI * 600
     for (let row = 0; row < 3; row++) {
-      const z = -52 - row * 28
-      for (let x = -150; x < 150; x += 7 + rand() * 9) {
-        const tall = row === 1 && rand() < 0.18
-        const h = 8 + rand() * (row === 0 ? 12 : 24) + (tall ? 30 : 0) + (Math.abs(x) < 40 && row > 0 ? rand() * 12 : 0)
+      const off = 95 + row * 42
+      // clusters of towers here and there (other CBDs, apartment complexes on the ring road)
+      for (let u = rand() * 20; u < L; u += 12 + rand() * 16) {
+        const t = u / L
+        const cluster = Math.sin(t * 37 + row) * Math.sin(t * 11.3) > 0.45
+        const tall = (row > 0 && rand() < 0.08) || (cluster && rand() < 0.5)
+        const h = 9 + rand() * (row === 0 ? 12 : 22) + (tall ? 28 + rand() * 30 : 0)
+        const [x, z] = ringPoint(t, off + (rand() - 0.5) * 24)
         out.push({
           x,
-          z: z - rand() * 10,
-          w: 6 + rand() * 7,
+          z,
+          w: 12 + rand() * 16,
           h,
-          d: 7 + rand() * 6,
-          color: new THREE.Color(tall ? '#7d8a94' : tones[(rand() * tones.length) | 0]).multiplyScalar(0.85 + rand() * 0.2),
+          d: 10 + rand() * 12,
+          color: new THREE.Color(tall ? (rand() < 0.5 ? '#7d8a94' : '#8f9aa0') : tones[(rand() * tones.length) | 0]).multiplyScalar(0.85 + rand() * 0.2),
         })
       }
     }
     const tanks: { x: number; y: number; z: number }[] = []
     for (const b of out)
-      if (b.h < 30 && rand() < 0.7) {
+      if (b.h < 30 && rand() < 0.6) {
         const n = 1 + ((rand() * 3) | 0)
-        for (let k = 0; k < n; k++) tanks.push({ x: b.x + (rand() - 0.5) * (b.w - 1.5), y: b.h - 0.5, z: b.z + (rand() - 0.5) * (b.d - 1.5) })
+        for (let k = 0; k < n; k++) tanks.push({ x: b.x + (rand() - 0.5) * (b.w * 0.6), y: b.h - 0.5, z: b.z + (rand() - 0.5) * (b.d * 0.6) })
       }
-    const beacons = out.filter((b) => b.h > 40).map((b) => ({ x: b.x, y: b.h - 0.3, z: b.z }))
+    const beacons = out.filter((b) => b.h > 42).map((b) => ({ x: b.x, y: b.h - 0.3, z: b.z }))
     const trees: { x: number; y: number; z: number; s: number; c: THREE.Color }[] = []
-    for (let x = -120; x < 120; x += 2.2 + rand() * 3) {
-      const s = 2.2 + rand() * 2.5
-      trees.push({ x, y: 3.5 + s * 0.6, z: -40 - rand() * 6, s: s * 1.2, c: new THREE.Color().setHSL(0.24 + rand() * 0.06, 0.32, 0.18 + rand() * 0.1) })
+    for (let u = 0; u < L; u += 5 + rand() * 7) {
+      const s = 3 + rand() * 3.5
+      const [x, z] = ringPoint(u / L, 55 + rand() * 25)
+      trees.push({ x, y: 3.5 + s * 0.6, z, s: s * 1.2, c: new THREE.Color().setHSL(0.24 + rand() * 0.06, 0.32, 0.18 + rand() * 0.1) })
     }
     return { boxes: out, tanks, beacons, trees }
   }, [])
 
   const mat = useMemo(() => {
-    const m = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 })
+    const m = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, fog: false })
     m.onBeforeCompile = (shader) => {
+      patchHaze(shader, false)
       shader.uniforms.uNight = skyUniforms.night
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vFvW;\nvarying vec3 vFvN;')
@@ -180,6 +232,14 @@ export function Skyline() {
     return m
   }, [])
 
+  const hazed = useMemo(() => {
+    const tank = new THREE.MeshStandardMaterial({ color: '#26282a', roughness: 0.7, fog: false })
+    tank.onBeforeCompile = (sh) => patchHaze(sh, true)
+    const tree = new THREE.MeshStandardMaterial({ roughness: 0.95, map: leafTexture(), alphaTest: 0.42, side: THREE.DoubleSide, fog: false })
+    tree.onBeforeCompile = (sh) => patchHaze(sh, true)
+    return { tank, tree }
+  }, [])
+
   const boxRef = useRef<THREE.InstancedMesh>(null!)
   const tankRef = useRef<THREE.InstancedMesh>(null!)
   const beaconRef = useRef<THREE.InstancedMesh>(null!)
@@ -194,12 +254,12 @@ export function Skyline() {
     boxRef.current.instanceMatrix.needsUpdate = true
     if (boxRef.current.instanceColor) boxRef.current.instanceColor.needsUpdate = true
     tanks.forEach((t, i) => {
-      _m.compose(_p.set(t.x, t.y + 0.6, t.z), _q, _s.set(1, 1, 1))
+      _m.compose(_p.set(t.x, t.y + 1.2, t.z), _q, _s.set(2, 2, 2))
       tankRef.current.setMatrixAt(i, _m)
     })
     tankRef.current.instanceMatrix.needsUpdate = true
     beacons.forEach((t, i) => {
-      _m.compose(_p.set(t.x, t.y + 0.4, t.z), _q, _s.set(1, 1, 1))
+      _m.compose(_p.set(t.x, t.y + 0.8, t.z), _q, _s.set(3, 3, 3))
       beaconRef.current.setMatrixAt(i, _m)
     })
     beaconRef.current.instanceMatrix.needsUpdate = true
@@ -217,17 +277,15 @@ export function Skyline() {
       <instancedMesh ref={boxRef} args={[undefined, mat, boxes.length]} frustumCulled={false}>
         <boxGeometry />
       </instancedMesh>
-      <instancedMesh ref={tankRef} args={[undefined, undefined, tanks.length]} frustumCulled={false}>
-        <cylinderGeometry args={[0.6, 0.6, 1.2, 10]} />
-        <meshStandardMaterial color="#26282a" roughness={0.7} />
+      <instancedMesh ref={tankRef} args={[undefined, hazed.tank, tanks.length]} frustumCulled={false}>
+        <cylinderGeometry args={[0.6, 0.6, 1.2, 8]} />
       </instancedMesh>
       <instancedMesh ref={beaconRef} args={[undefined, undefined, Math.max(1, beacons.length)]} frustumCulled={false}>
         <sphereGeometry args={[0.35, 8, 6]} />
-        <meshBasicMaterial color="#ff2a2a" toneMapped={false} />
+        <meshBasicMaterial color="#ff2a2a" toneMapped={false} fog={false} />
       </instancedMesh>
-      <instancedMesh ref={treeRef} args={[undefined, undefined, trees.length]} frustumCulled={false}>
+      <instancedMesh ref={treeRef} args={[undefined, hazed.tree, trees.length]} frustumCulled={false}>
         <icosahedronGeometry args={[1, 1]} />
-        <meshStandardMaterial roughness={0.95} map={leafTexture()} alphaTest={0.42} side={THREE.DoubleSide} />
       </instancedMesh>
     </group>
   )

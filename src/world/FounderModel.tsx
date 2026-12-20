@@ -16,6 +16,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import type { HomePose, RideKind, Tier } from '../game/life'
 import type { OriginId } from '../game/types'
+import type { DriveKind } from './city/plan'
 import { computeMode, HP, MODES, MP, MR, PL, type Ctx, type Mode } from './founder/anim'
 import { EYE_Y, J, mouthPos, NJ } from './founder/body'
 import { buildRig, makeSmokePool } from './founder/rig'
@@ -23,7 +24,8 @@ import { buildRig, makeSmokePool } from './founder/rig'
 export interface FounderMotion {
   speed: number
   running: boolean
-  riding: RideKind | null
+  /** what you're riding / driving (null on foot): two-wheelers and the auto ride, everything else drives */
+  riding: RideKind | DriveKind | null
 }
 
 export interface FounderModelProps {
@@ -56,11 +58,11 @@ const smooth = (e0: number, e1: number, x: number) => {
 }
 const ease = (x: number) => x * x * (3 - 2 * x)
 
-function modeFor(pose: HomePose, riding: RideKind | null): Mode {
+function modeFor(pose: HomePose, riding: RideKind | DriveKind | null): Mode {
   if (pose !== 'stand') return pose
-  if (riding === 'scooter') return 'ride'
+  if (riding === 'scooter' || riding === 'auto') return 'ride'
   if (riding === 'bike') return 'bike'
-  if (riding === 'suv' || riding === 'luxury') return 'drive'
+  if (riding) return 'drive'
   return 'loco'
 }
 

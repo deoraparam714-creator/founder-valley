@@ -7,6 +7,8 @@ import { useGame } from '../game/store'
 import type { VCAnswer, VCAnswerOption, VCInterrogation } from '../game/types'
 import { useIsTouch } from './touch'
 import { speak, stopSpeaking, useVoice } from './voice'
+import './activities/activities.css'
+import { useReducedMotion } from './activities/kit'
 
 type Line = { who: 'vc' | 'you' | 'stage'; text: string; id: number }
 
@@ -41,7 +43,10 @@ function MeetingClock() {
   )
 }
 
-function Avatar({ size = 150, talking = false }: { size?: number; talking?: boolean }) {
+/** mood −1 (cold) … 1 (warm) moves his brows and mouth (display only). */
+function Avatar({ size = 150, talking = false, mood = 0 }: { size?: number; talking?: boolean; mood?: number }) {
+  const warm = mood > 0.3
+  const cold = mood < -0.3
   return (
     <div className="relative" style={{ width: size, height: size }}>
       <div className="absolute inset-0 rounded-full bg-gradient-to-br from-gold via-coral to-mauve opacity-90" />
@@ -61,15 +66,15 @@ function Avatar({ size = 150, talking = false }: { size?: number; talking?: bool
         <path d="M52 66 C 54 86, 64 92, 75 92 C 86 92, 96 86, 98 66 C 95 78, 88 84, 75 84 C 62 84, 55 78, 52 66 Z" fill="#1f1820" opacity="0.92" />
         <path d="M66 78 Q 75 74 84 78" stroke="#1f1820" strokeWidth="3" fill="none" strokeLinecap="round" />
         {/* brows + eyes */}
-        <path d="M60 56 Q 66 53 71 56" stroke="#17121c" strokeWidth="2.6" fill="none" strokeLinecap="round" />
-        <path d="M79 56 Q 84 53 90 56" stroke="#17121c" strokeWidth="2.6" fill="none" strokeLinecap="round" />
+        <path d={warm ? 'M60 54 Q 66 50 71 53' : cold ? 'M60 55 Q 66 55 71 58' : 'M60 56 Q 66 53 71 56'} stroke="#17121c" strokeWidth="2.6" fill="none" strokeLinecap="round" />
+        <path d={warm ? 'M79 53 Q 84 50 90 54' : cold ? 'M79 58 Q 84 55 90 55' : 'M79 56 Q 84 53 90 56'} stroke="#17121c" strokeWidth="2.6" fill="none" strokeLinecap="round" />
         <circle cx="66" cy="62" r="2.2" fill="#17121c" />
         <circle cx="85" cy="62" r="2.2" fill="#17121c" />
         <path d="M75 64 Q 73 71 76 73" stroke="#7a4626" strokeWidth="1.6" fill="none" strokeLinecap="round" />
         {talking ? (
           <ellipse cx="75" cy="81" rx="5" ry="3.2" fill="#3a1a1f" className="mentor-talk" />
         ) : (
-          <path d="M69 81 L81 81" stroke="#3a1a1f" strokeWidth="2.2" strokeLinecap="round" />
+          <path d={warm ? 'M68 80 Q 75 85 82 80' : cold ? 'M69 82 Q 75 79 81 82' : 'M69 81 L81 81'} stroke="#3a1a1f" strokeWidth="2.2" fill="none" strokeLinecap="round" />
         )}
       </svg>
       {size >= 80 && <span className="absolute right-2 bottom-3 h-4 w-4 rounded-full border-2 border-ink bg-good" />}
@@ -107,6 +112,20 @@ export function VCScene() {
   const lineId = useRef(0)
   const scroller = useRef<HTMLDivElement>(null)
   const startedRef = useRef(false)
+  const reduced = useReducedMotion()
+
+  // ---- reading the room (display only: nothing here changes what is scored or sent)
+  const [roomBase] = useState(() => Math.max(20, Math.min(80, 46 + readiness(ctxFn()).base * 6)))
+  const room = Math.max(3, Math.min(97, roomBase + answers.reduce((a, b) => a + b.score, 0) * 9))
+  const mood = (room - 50) / 50
+  const lastScore = answers.length ? answers[answers.length - 1].score : null
+  // the answer you picked lifts off before he reacts
+  const [deliver, setDeliver] = useState<number | null>(null)
+  const delivering = useRef(false)
+  // per-question composure clock: pressure only, it never changes the score
+  const [left, setLeft] = useState(1)
+  const leftRef = useRef(1)
+  const expiredFor = useRef(-1)
 
   const say = (items: Omit<Line, 'id'>[], then?: () => void) => {
     queue.current.push(...items.map((l) => ({ ...l, id: ++lineId.current })))
@@ -203,6 +222,44 @@ export function VCScene() {
     }
   }
 
+  const pick = (i: number) => {
+    const o = plan?.options?.[qIndex]?.[i]
+    if (!o || stage !== 'answer' || delivering.current) return
+    if (reduced) {
+      answer(o.text, o.tone)
+      return
+    }
+    delivering.current = true
+    setDeliver(i)
+    window.setTimeout(() => {
+      delivering.current = false
+      setDeliver(null)
+      answer(o.text, o.tone)
+    }, 300)
+  }
+
+  useEffect(() => {
+    leftRef.current = 1
+    setLeft(1)
+  }, [qIndex])
+  useEffect(() => {
+    if (stage !== 'answer' || showFree) return
+    const start = performance.now() - (1 - leftRef.current) * QUESTION_MS
+    const id = window.setInterval(() => {
+      const f = Math.max(0, 1 - (performance.now() - start) / QUESTION_MS)
+      leftRef.current = f
+      setLeft(f)
+      if (f === 0) {
+        window.clearInterval(id)
+        if (expiredFor.current !== qIndex) {
+          expiredFor.current = qIndex
+          setLines((l) => [...l, { who: 'stage', text: WAITING[qIndex % WAITING.length], id: ++lineId.current }])
+        }
+      }
+    }, 200)
+    return () => window.clearInterval(id)
+  }, [stage, showFree, qIndex])
+
   // keyboard: 1-3 to answer, space to skip typing (layout effect: re-subscribes in the same commit as stage changes)
   useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -214,7 +271,7 @@ export function VCScene() {
       if (stage === 'answer' && plan?.options) {
         const n = parseInt(e.key, 10)
         const opts = plan.options[qIndex]
-        if (n >= 1 && n <= opts.length) answer(opts[n - 1].text, opts[n - 1].tone)
+        if (n >= 1 && n <= opts.length) pick(n - 1)
         if (n === opts.length + 1) setShowFree(true)
       }
     }
@@ -236,7 +293,7 @@ export function VCScene() {
       <div className="anim-fade-up grid h-full w-full max-w-[1180px] grid-cols-[300px_1fr] gap-5 compact:grid-cols-1 compact:grid-rows-[auto_minmax(0,1fr)] compact:gap-2">
         {/* phones: the partner + her screen as one strip */}
         <header className="glass hidden items-center gap-3 rounded-2xl px-3 py-2 compact:flex">
-          <Avatar size={44} talking={vcTalking} />
+          <Avatar size={44} talking={vcTalking} mood={mood} />
           <div className="min-w-0 flex-1 leading-tight">
             <div className="truncate font-display text-[15px] font-bold">{VC_NAME}</div>
             <div className="truncate font-mono text-[10.5px] text-cream/60">
@@ -253,7 +310,7 @@ export function VCScene() {
             <MeetingClock />
           </div>
           <div className="mt-4 flex flex-col items-center text-center">
-            <Avatar talking={vcTalking} />
+            <Avatar talking={vcTalking} mood={mood} />
             <div className="mt-3 font-display text-[24px] font-bold">{VC_NAME}</div>
             <div className="text-[12px] text-cream/60">Partner · {VC_FIRM}</div>
             <div className="mt-1 text-[11px] text-cream/40 italic">"Backed 30 founders. Said no to 3,000."</div>
@@ -286,6 +343,7 @@ export function VCScene() {
 
         {/* right: the conversation */}
         <section className="glass grain relative flex min-h-0 flex-col overflow-hidden rounded-3xl">
+          <RoomMeter value={room} last={lastScore} count={answers.length} reduced={reduced} />
           <div ref={scroller} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-7 compact:space-y-3 compact:p-4" onClick={() => typing && tw.skip()}>
             {stage === 'loading' && (
               <div className="space-y-3">
@@ -343,13 +401,30 @@ export function VCScene() {
                   <span>{touch ? '' : 'YOUR ANSWER · '}QUESTION {qIndex + 1} OF {plan?.questions.length}</span>
                   {!touch && <span>1–{opts.length + 1} TO CHOOSE</span>}
                 </div>
+                <div className="mb-3 flex items-center gap-2" data-vc-timer={Math.round(left * 100)}>
+                  <span className="h-1 flex-1 overflow-hidden rounded-full bg-cream/10">
+                    <span
+                      className="block h-full rounded-full"
+                      style={{
+                        width: `${left * 100}%`,
+                        background: left > 0.5 ? '#4fd1c5' : left > 0.2 ? '#ffd166' : '#ff8a5b',
+                        transition: reduced ? 'none' : 'width .2s linear, background-color .4s',
+                      }}
+                    />
+                  </span>
+                  <span className={`font-mono text-[9.5px] font-bold tracking-[0.18em] ${left > 0.2 ? 'text-cream/40' : 'text-coral'}`}>
+                    {showFree ? 'TAKE YOUR TIME' : left > 0.2 ? 'HE IS LISTENING' : 'HE IS WAITING'}
+                  </span>
+                </div>
                 {!showFree ? (
                   <div className="grid gap-2">
                     {opts.map((o, i) => (
                       <button
                         key={i}
-                        onClick={() => answer(o.text, o.tone)}
-                        className="group flex items-start gap-3 rounded-xl border border-cream/12 bg-cream/[0.04] px-4 py-3 text-left text-[14px] leading-snug transition-all compact:px-3 compact:py-2.5 compact:text-[13.5px] hover:-translate-y-0.5 hover:border-transparent hover:bg-cream hover:text-ink focus-visible:bg-cream focus-visible:text-ink"
+                        onClick={() => pick(i)}
+                        className={`group flex items-start gap-3 rounded-xl border border-cream/12 bg-cream/[0.04] px-4 py-3 text-left text-[14px] leading-snug transition-all compact:px-3 compact:py-2.5 compact:text-[13.5px] hover:-translate-y-0.5 hover:border-transparent hover:bg-cream hover:text-ink focus-visible:bg-cream focus-visible:text-ink ${
+                          deliver === i ? 'act-deliver border-transparent bg-cream text-ink' : deliver !== null ? 'opacity-30' : ''
+                        }`}
                       >
                         <span className="mt-px font-mono text-[12px] font-bold text-cream/45 group-hover:text-ink/50">{i + 1}</span>
                         <span>"{o.text}"</span>
@@ -440,6 +515,40 @@ function DialogueLine({ line, typingNow }: { line: Line; typingNow: boolean }) {
     <div className="flex gap-3">
       <div className="mt-1 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gold font-display text-[13px] font-black text-ink">VS</div>
       <p className={`max-w-[86%] font-display text-[19px] leading-snug text-cream compact:text-[16.5px] ${typingNow ? 'caret' : ''}`}>{line.text}</p>
+    </div>
+  )
+}
+
+const QUESTION_MS = 22000
+/** shown once if a question sits unanswered (pressure only) */
+const WAITING = ['He glances at the clock on the wall.', 'He taps his pen on the table, waiting.', 'The silence stretches. He raises an eyebrow.']
+const ROOM_WORD: Record<number, string> = { 2: 'Leaning in', 1: 'Interested', 0: 'Unmoved', [-1]: 'Cooling' }
+
+/** How the room feels: warms with strong answers, cools with weak ones (from the same score the verdict uses). */
+function RoomMeter({ value, last, count, reduced }: { value: number; last: number | null; count: number; reduced: boolean }) {
+  const col = value >= 62 ? '#7ee2a8' : value >= 40 ? '#ffd166' : '#ff6b81'
+  const s = last === null ? null : Math.max(-1, Math.min(2, last))
+  return (
+    <div className="flex items-center gap-3 border-b border-cream/10 bg-ink/30 px-5 py-2.5 compact:px-3 compact:py-2" data-vc-interest={Math.round(value)}>
+      <span className="font-mono text-[9.5px] font-bold tracking-[0.2em] text-cream/45">THE ROOM</span>
+      <span className="font-mono text-[9px] font-bold tracking-[0.14em] text-[#9fb4ff]/70">COLD</span>
+      <span className="relative h-2 flex-1 rounded-full" style={{ background: 'linear-gradient(90deg, rgba(125,149,230,.35), rgba(255,209,102,.3), rgba(126,226,168,.4))' }}>
+        <span
+          className="absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-ink shadow-[0_0_10px_rgba(0,0,0,.6)]"
+          style={{ left: `${value}%`, background: col, transition: reduced ? 'none' : 'left .9s cubic-bezier(.2,1.2,.4,1), background-color .6s' }}
+        />
+      </span>
+      <span className="font-mono text-[9px] font-bold tracking-[0.14em] text-good/70">WARM</span>
+      {s !== null && (
+        <span
+          key={count}
+          aria-live="polite"
+          className="act-pop rounded-md px-1.5 py-0.5 font-mono text-[9.5px] font-bold whitespace-nowrap"
+          style={{ background: s > 0 ? 'rgba(126,226,168,.18)' : s < 0 ? 'rgba(255,107,129,.18)' : 'rgba(255,244,230,.1)', color: s > 0 ? '#7ee2a8' : s < 0 ? '#ff6b81' : 'rgba(255,244,230,.7)' }}
+        >
+          {ROOM_WORD[s]}
+        </span>
+      )}
     </div>
   )
 }

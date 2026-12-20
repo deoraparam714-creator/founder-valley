@@ -10,6 +10,45 @@ import { useIsTouch } from './touch'
 import { GoToBar } from './GoToBar'
 import { GraphicsToggle, LifePanel, POVToggle } from './LifePanel'
 import { Toast } from './Toast'
+import { Minimap } from './map/Minimap'
+import { useNav } from '../game/nav'
+import { QuestCard, QuestDone } from './story/Story'
+import { typingInField } from '../world/interact'
+import type { TimeOfDay } from '../game/life'
+
+const TIMES: TimeOfDay[] = ['morning', 'day', 'evening', 'night']
+const TIME_ICON = { morning: '🌅', day: '☀️', evening: '🌇', night: '🌙' } as const
+
+/** Story mode: cycle the time of day. */
+function TimeButton() {
+  const time = useGame((s) => s.life.time)
+  const setTime = useGame((s) => s.setTime)
+  return (
+    <button
+      onClick={() => setTime(TIMES[(TIMES.indexOf(time) + 1) % TIMES.length])}
+      className="glass pointer-events-auto rounded-full px-3 py-1.5 font-mono text-[10px] font-bold tracking-[0.15em] whitespace-nowrap text-cream/85"
+      title="Change the time of day"
+      data-time-button
+    >
+      {TIME_ICON[time]} {TIME_LABEL[time]}
+    </button>
+  )
+}
+
+/** M opens the map anywhere on the street. */
+function useMapKey() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyM' || e.repeat || typingInField()) return
+      const g = useGame.getState()
+      if (g.phase !== 'street' || g.place) return
+      const nav = useNav.getState()
+      if (!nav.mapOpen) nav.setMapOpen(true)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+}
 
 const TIME_LABEL = { morning: 'MORNING', day: 'DAY', evening: 'EVENING', night: 'NIGHT' } as const
 
@@ -124,6 +163,10 @@ export function HUD() {
   const chapter = useGame((s) => s.chapter)
   const ch2Nights = useGame((s) => s.ch2Nights)
   const life = useGame((s) => s.life)
+  const mode = useGame((s) => s.mode)
+  const story = mode === 'story'
+  const place = useGame((s) => s.place)
+  useMapKey()
 
   const lastVC = vcHistory[vcHistory.length - 1]
   const objective =
@@ -159,18 +202,26 @@ export function HUD() {
           <div className="leading-tight">
             <div className="font-display text-[15px] font-bold md:text-[17px]">{founder?.name}</div>
             <div className="text-[11px] tracking-wide text-cream/60">
-              {origin?.name} · <span className="font-mono text-gold">DAY {day} · {TIME_LABEL[time]}</span>
-              <span className="ml-1 font-mono text-cream/45">M{month}</span>
+              {story ? (
+                <span className="font-mono text-gold">STORY MODE · {TIME_LABEL[time]}</span>
+              ) : (
+                <>
+                  {origin?.name} · <span className="font-mono text-gold">DAY {day} · {TIME_LABEL[time]}</span>
+                  <span className="ml-1 font-mono text-cream/45">M{month}</span>
+                </>
+              )}
             </div>
           </div>
         </div>
         {/* resources */}
+        {!story && (
         <div className="glass pointer-events-auto grid min-w-0 flex-1 grid-cols-4 gap-1 rounded-2xl p-1.5 md:grid-cols-8">
           {VISIBLE_KEYS.map((k) => (
             <Stat key={k} k={k} value={stats[k]} />
           ))}
         </div>
-        <div className="glass pointer-events-auto hidden shrink-0 flex-col items-end gap-1 rounded-2xl px-3 py-2.5 xl:flex">
+        )}
+        <div className={`glass pointer-events-auto hidden shrink-0 flex-col items-end gap-1 rounded-2xl px-3 py-2.5 ${story ? '' : 'xl:flex'}`}>
           <span className="font-mono text-[9.5px] font-bold tracking-[0.18em] text-cream/55">YOU OWN</span>
           <span className="font-mono text-[17px] leading-tight font-bold">{stats.equity}%</span>
           <span className="font-mono text-[9.5px] tracking-wider text-cream/45">BURN {STAT_META.cash.fmt(stats.burn)}/MO</span>
@@ -179,16 +230,24 @@ export function HUD() {
       {phase === 'street' && (
         <div className="mx-auto mt-2 flex max-w-[1400px] items-start justify-between gap-2 md:mt-3 md:gap-3">
           <div className="flex min-w-0 flex-col items-start gap-2">
-            <div className="glass anim-fade-up max-w-md rounded-xl px-3 py-2 text-[12px] leading-snug md:px-4 md:py-2.5 md:text-[13px]">
-              <span className="mr-2 font-mono text-[10px] font-bold tracking-[0.2em] text-gold">OBJECTIVE</span>
-              {objective}
-            </div>
-            <LifePanel />
+            {story ? (
+              <QuestCard />
+            ) : (
+              <div className="glass anim-fade-up max-w-md rounded-xl px-3 py-2 text-[12px] leading-snug md:px-4 md:py-2.5 md:text-[13px]">
+                <span className="mr-2 font-mono text-[10px] font-bold tracking-[0.2em] text-gold">OBJECTIVE</span>
+                {objective}
+              </div>
+            )}
+            {!story && <LifePanel />}
           </div>
           <div className="flex shrink-0 flex-col items-end gap-2">
-          <POVToggle />
-          <GraphicsToggle />
-          <VoiceToggle />
+          {touch && <Minimap />}
+          {story && <TimeButton />}
+          <div className="flex flex-col items-end gap-2 compact:flex-row compact:gap-1.5">
+            <POVToggle />
+            <GraphicsToggle />
+            <VoiceToggle />
+          </div>
           <div
             className={`glass shrink-0 rounded-full px-3 py-1.5 compact:hidden font-mono text-[10px] font-bold tracking-[0.15em] whitespace-nowrap ${aiMode.live ? 'text-teal' : 'text-cream/60'}`}
             title={aiMode.live ? 'Gemini is generating market events, VC questions and the debrief.' : 'Running on scripted AI. Set GEMINI_API_KEY on the server for live generation.'}
@@ -198,7 +257,13 @@ export function HUD() {
           </div>
         </div>
       )}
-      {phase === 'street' && <GoToBar touch={touch} />}
+      {phase === 'street' && !story && <GoToBar touch={touch} />}
+      {phase === 'street' && !touch && (
+        <div className="pointer-events-none fixed bottom-4 left-4 z-20">
+          <Minimap />
+        </div>
+      )}
+      {phase === 'street' && story && !place && <QuestDone />}
       {phase === 'street' && <Toast />}
     </div>
   )

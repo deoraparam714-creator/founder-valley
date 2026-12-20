@@ -10,6 +10,7 @@ import { useGame } from '../game/store'
 import { useHomeView } from '../world/home/homeView'
 import { MentorLine } from './Mentor'
 import { useIsTouch } from './touch'
+import { EveningDial } from './activities/EveningDial'
 import { DeltaChips } from './VenueModal'
 import { stopSpeaking } from './voice'
 
@@ -286,35 +287,51 @@ export function HomeScreen() {
                   {touch ? 'Tap to see how you could spend tonight' : 'Press Space to see how you could spend tonight'}
                 </button>
               ) : (
-                <div className="anim-fade-up mt-4 space-y-2" onMouseLeave={() => setPreview(null)}>
-                  <div className="font-mono text-[10px] font-bold tracking-[0.22em] text-cream/45">PICK ONE · THE NIGHT IS SHORT</div>
-                  {choices.map((a, i) => {
-                    const copy = eveningCopy(a, life)
-                    return (
-                      <button
-                        key={a.id}
-                        onClick={() => choose(a)}
-                        onMouseEnter={() => setPreview(a.id)}
-                        onFocus={() => setPreview(a.id)}
-                        className={`group flex min-h-11 w-full items-start gap-3 rounded-2xl border p-3.5 text-left transition-all duration-150 compact:p-3 hover:-translate-y-0.5 hover:border-transparent hover:bg-cream hover:text-ink focus-visible:bg-cream focus-visible:text-ink ${
-                          a.smoke ? 'border-bad/25 bg-bad/[0.05]' : 'border-cream/12 bg-cream/[0.04]'
-                        }`}
-                      >
-                        <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-cream/25 font-mono text-[13px] font-bold group-hover:border-ink/20 group-hover:bg-ink group-hover:text-cream group-focus-visible:bg-ink group-focus-visible:text-cream">
-                          {i + 1}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-[15px] leading-snug font-semibold">{copy.title}</span>
-                          <span className="mt-0.5 block text-[12.5px] leading-snug text-cream/60 group-hover:text-ink/65 group-focus-visible:text-ink/65">
-                            {copy.blurb}
-                          </span>
-                          <span className="mt-2 block">
-                            <Chips chips={activityChips(a, life)} />
-                          </span>
-                        </span>
-                      </button>
-                    )
-                  })}
+                <div className="anim-fade-up mt-4">
+                  {/* tonight as a dial + slide-to-commit; the classic list stays one tap away */}
+                  <EveningDial
+                    items={choices.map((a) => {
+                      const copy = eveningCopy(a, life)
+                      return { id: a.id, title: copy.title, blurb: copy.blurb, chips: <Chips chips={activityChips(a, life)} />, smoke: a.smoke, out: a.out }
+                    })}
+                    onPreview={setPreview}
+                    onChoose={(id) => {
+                      const a = choices.find((c) => c.id === id)
+                      if (a) choose(a)
+                    }}
+                    list={
+                      <div className="anim-fade-up mt-4 space-y-2" onMouseLeave={() => setPreview(null)}>
+                        <div className="font-mono text-[10px] font-bold tracking-[0.22em] text-cream/45">PICK ONE · THE NIGHT IS SHORT</div>
+                        {choices.map((a, i) => {
+                          const copy = eveningCopy(a, life)
+                          return (
+                            <button
+                              key={a.id}
+                              onClick={() => choose(a)}
+                              onMouseEnter={() => setPreview(a.id)}
+                              onFocus={() => setPreview(a.id)}
+                              className={`group flex min-h-11 w-full items-start gap-3 rounded-2xl border p-3.5 text-left transition-all duration-150 compact:p-3 hover:-translate-y-0.5 hover:border-transparent hover:bg-cream hover:text-ink focus-visible:bg-cream focus-visible:text-ink ${
+                                a.smoke ? 'border-bad/25 bg-bad/[0.05]' : 'border-cream/12 bg-cream/[0.04]'
+                              }`}
+                            >
+                              <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-cream/25 font-mono text-[13px] font-bold group-hover:border-ink/20 group-hover:bg-ink group-hover:text-cream group-focus-visible:bg-ink group-focus-visible:text-cream">
+                                {i + 1}
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-[15px] leading-snug font-semibold">{copy.title}</span>
+                                <span className="mt-0.5 block text-[12.5px] leading-snug text-cream/60 group-hover:text-ink/65 group-focus-visible:text-ink/65">
+                                  {copy.blurb}
+                                </span>
+                                <span className="mt-2 block">
+                                  <Chips chips={activityChips(a, life)} />
+                                </span>
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    }
+                  />
                 </div>
               )}
             </>
@@ -347,7 +364,9 @@ export function HomeScreen() {
             </div>
           )}
           {founder && !result && heard && (
-            <p className="mt-3 text-center text-[11px] text-cream/35">{touch ? 'Tap a card to choose' : 'Keys 1–' + choices.length + ' to choose'}</p>
+            <p className="mt-3 text-center text-[11px] text-cream/35">
+              {touch ? 'Turn the dial, then slide to commit' : '← → turns the dial · Enter commits · keys 1–' + choices.length + ' choose directly'}
+            </p>
           )}
         </div>
       </div>

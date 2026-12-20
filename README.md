@@ -2,6 +2,10 @@
 
 A 3D founder-life sim. It's structured like an open-world street game, but there's no crime: the only way to die is running out of runway.
 
+**Now a whole city.** About 690 m × 565 m of Bengaluru in 20 districts (Koramangala, Indiranagar, MG Road with its elevated metro, Ulsoor Lake, Cubbon Park, Lalbagh, KR Market, Peenya, Whitefield and more), 22 roads with signalled junctions, city traffic that drives on the left and stops at red lights, pedestrians, and 37 places you can walk into: chai stalls, a darshini, a bakery, a mall, a bank, a metro station, a tech park, a library, a hospital, a police station, a cricket stadium, a college and more. Rent a scooter, bike, auto, car, truck or bus (or ride your own) and drive anywhere. Every place has a keeper who asks "What's up?": another player running the counter, live, or an AI keeper when nobody is.
+
+**Two ways to play.** **Story** mode is free exploration: eight light quests walk you through the city (chai first, then wheels, the tech park, the metro, your mentor, a truck delivery, the lake, meeting people), and nothing else is asked of you. **Learn** mode is the founder course below, where every decision is a hands-on activity instead of a list of choices.
+
 Set in **Bengaluru**. You create a founder (an Engineering Student in the hostel, or an Ex-Big Tech Engineer who just quit) and walk a stylized Koramangala street at dusk, past auto-rickshaws and a chai cart. Your mentor, **Prof. Meera Iyer**, pops up story-mode style and reads every dilemma aloud. You make the call, then survive a partner meeting with **Vikram Shetty of Kaveri Ridge Capital**, who quotes your actual numbers back at you. At the end, Prof. Meera reviews every decision you made against real startup frameworks. Money is in rupees (lakh and crore).
 
 **Life mode.** The company is only half the story. Every evening you go home and choose how to spend it (cook, call your parents, go for a run, a cigarette on the balcony, scroll, keep working), then sleep. Three life meters, **Social, Functional and Emotional**, move with those choices and with your company decisions. Good choices lift your lifestyle tier: clothes, phone, ride and home, from a shared PG room in Koramangala and a city bus pass, through a scooter, a bike and an SUV, up to a German luxury sedan and a villa you watch being built off Sarjapur Road. Bad ones pull it back down, and running a meter to zero is a burnout ending. You can play in **third person or first person**.
@@ -75,7 +79,61 @@ Measured response times: market news about 3s, Vikram's questions about 9s, his 
 
 Every call has a timeout, server-side JSON validation and a **fallback to the scripted provider** for that surface, so a bad key, a quota hit, an outage or malformed JSON never breaks a run.
 
+## Live play between players (optional)
+
+Live chat and the counter need a small shared store so players on different servers see each other. Without one, everything still works and every place is run by its AI keeper.
+
+**On Vercel:** open the project → **Storage** → **Create** → **Upstash for Redis** (free tier) → connect it to the project. That adds `KV_REST_API_URL` and `KV_REST_API_TOKEN` (the `UPSTASH_REDIS_REST_*` names work too). Redeploy. `GET /api/live` should now answer `"live": true`. The same store also makes the AI rate limits exact across servers.
+
+**Locally:** `npm run dev` keeps live play in memory, so two browser windows on the same machine can already chat.
+
+**Optional knobs** (all in `.env.example`): `LIVE_ENABLED=0` switches it off, `LIVE_MAX_ROOM` (12 players per place), `LIVE_MSG_PER_MINUTE` (10 per player), `LIVE_ALLOWED_ORIGINS`, `LIVE_SECRET`. AI keeper replies have their own limits: `AI_CHAT_PER_MINUTE` (15) and `AI_CHAT_PER_DAY` (300 per IP).
+
+**Cost (estimated, not measured on a bill):** about 2.5K store commands per hour for a player walking around and about 6.5K for one chatting in a place, which is roughly ₹0.4–1.1 an hour per active player at Upstash's pay-as-you-go price. The free tier covers testing with friends. AI keeper replies cost the same as the other AI calls above.
+
 ## How to play
+
+Pick **Story** or **Learn** on the title screen.
+
+| Key | Action |
+| --- | --- |
+| `W A S D` / arrows | Walk, or drive (W gas, S brake and reverse, A D steer) |
+| `Shift` | Hurry |
+| `E` (or `F`) | Enter the place in front of you, get into a vehicle, or get out |
+| `Space` (driving) | Handbrake |
+| `H` (driving) | Horn |
+| `M` | City map (pan, zoom, filter, set a waypoint, book an auto) |
+| `V` | Switch first-person / third-person view (cockpit / chase camera while driving) |
+| `Esc` | Close the map or leave a place |
+
+The round minimap in the corner turns with the camera, shows your route in gold, and opens the full map when tapped. A waypoint puts a beam of light over the place and a route on the minimap; "Book an auto" fades you straight there.
+
+**On a phone or tablet:** drag anywhere to walk; the round amber button enters a place or a vehicle. While driving, the left pad steers and the right buttons are gas, brake and horn; the same amber button reads "Get out".
+
+### Story mode
+
+Free roam with a light thread: the card at the top left shows the current quest, how many of the 37 places and 20 areas you have found, and a "Show me" button that sets the waypoint. Prof. Meera greets each finished quest. The time button cycles morning, day, evening and night.
+
+### Driving
+
+Rental stands sit along 80 Feet Road, MG Road, near the college, by the lake and in the Peenya truck yard (GoKey scooters, bikes, autos and cars; trucks and a bus). Walk up and press E; the rental is flavour only, billed to your imaginary wallet. Your own ride (once Life mode gets you a scooter or better) is parked outside home. Bumping a building scrapes you to a stop with no damage; traffic brakes and honks rather than crashing, and pedestrians stay clear. No vehicle is ever stolen and nobody gets hurt.
+
+### Places, keepers and live chat
+
+Walk into a place (E) and a panel opens with the keeper, a **Chat** tab and the place's own activity (order at the chai stall or the darshini, take the metro or the bus, rent or fuel a vehicle, a bank visit, a library quiz, nets at the stadium, a breathing break at the garden, and so on).
+
+- **Another player at the counter:** anyone can tap **Run this counter** and serve the visitors who walk in, live. Orders show up in their chat.
+- **Nobody at the counter:** the AI keeper answers, always marked **AI**. With no live AI configured, the keeper answers from a scripted set.
+- Other players appear in the city as name-tagged figures, walking or riding.
+
+Live chat is public to players at that place. Messages are filtered on the server (swearing masked, links, phone numbers and emails removed) and rate-limited; players can mute each other. The filter is a speed bump, not full moderation, and there are no accounts.
+
+### Interactive decisions (Learn mode)
+
+Every dilemma is something you do: tune a price on a live demand chart, split coins or hours between jars, swipe candidates or slides, dig through your own numbers before choosing, negotiate over four rounds with a patience meter, rank options by dragging, answer a co-founder in a phone chat, hold your nerve while a risk meter fills, peek behind doors, or triage a week of work. Each takes 10–30 seconds and lands on exactly one of the card's options, so the simulation and the debrief are unchanged. "Show plain choices" brings back the numbered list. The evening at home is a dial you drag and a slide to commit, and the partner meeting shows how warm the room is getting, with a per-question clock that never costs you points.
+
+### Learn mode keys
+
 
 | Key | Action |
 | --- | --- |
@@ -132,9 +190,9 @@ Only the words change. Each option keeps exactly the effects, timing and concept
 
 Prof. Meera Iyer narrates each dilemma, each outcome, the market news and the debrief; Vikram reads his own questions in a deeper voice. Narration uses the browser's built-in speech (no key, no network) and picks an Indian English voice when the device has one. The **VOICE** button in the top-right mutes it; the choice is remembered. Tap her words to finish the text at once; options appear as soon as the text is done.
 
-### Getting around
+### Getting around (Learn mode)
 
-The bar at the bottom has one-tap travel to each venue (the founder walks there for you), shows how many dilemmas each place has left, and glows on Kaveri Ridge when your numbers are pitchable.
+The bar at the bottom has one-tap travel to each venue (the founder walks there for you, or, if you are across the city or driving, you fade straight to the street outside), shows how many dilemmas each place has left, and glows on Kaveri Ridge when your numbers are pitchable.
 
 **Lose:** cash hits zero, or morale hits zero. **Win:** close a seed round at a pre-money above your starting valuation (and above any earlier priced round).
 
@@ -186,10 +244,12 @@ The model writes the words; **the money follows house rules** (`vcRules.ts`). Ge
 | Mentor's debrief | Rule engine over your decision log (10+ concepts) | Gemini, falls back to rules |
 | Free-text VC answers | Heuristic scoring (numbers, substance, honesty, hype penalty) | Same heuristic for the live reaction; Gemini reads the text for the verdict |
 | Your own startup | Not offered | Gemini rewrites the words of every card; effects stay scripted |
+| Place keepers ("What's up?") | Scripted replies per place | Gemini in the keeper's persona, built on the server |
+| Players at the counter | Live with the shared store (see "Live play"), otherwise AI keepers only | Same |
 
 ## Cut (on purpose)
 
-Multiplayer, accounts, backend, saving, character customization beyond origin + name, multiple streets, free driving (vehicles are ridden on autopilot), inventory, audio, i18n.
+Accounts, saving, character customization beyond origin + name, inventory, music, i18n. Multiplayer is chat and presence only: no shared world state or trading.
 
 ## Known rough edges
 
@@ -198,11 +258,10 @@ Multiplayer, accounts, backend, saving, character customization beyond origin + 
 - **Money is shown in rupees, modelled in units.** Cash, burn and MRR use 1 unit = ₹10,000 and valuation uses 1 unit = ₹1 crore, so the balance tuned earlier carries over unchanged.
 - **Not photoreal.** The world now uses physically based materials, procedural textures, shadows, fog, bloom and tone mapping, and models with real proportions instead of blocks. It is still a browser game with no downloaded 3D assets: it will not look like a big-studio console game. Getting closer needs scanned or artist-made models and textures, which is a content budget, not a code change.
 - **The night street is dusky rather than dark**, so it stays readable.
-- **Traffic can still pass close to the camera** for a moment near the road.
-- **The touch joystick hint stays visible while riding.**
-- **Third-person camera has a fixed angle.** It eases and looks ahead, but you can't orbit. First person gives you free look.
+- **Traffic waits rather than overtakes.** A car stuck behind a parked vehicle or a player standing in the lane waits and honks; it does not drive around. Cars can also squeeze into gaps between buildings.
+- **Cameras can sit close to walls in tight spots.** The view pulls in when a building is in the way.
 - **Bundle is ~1.8 MB (~545 KB gzipped)** (three.js, drei, post-processing), not code-split.
-- **No music or sound effects**, only narration.
+- **Sound is minimal:** narration, plus horn, engine hum and bumps while driving. No music.
 - **Balance has been simulated, not playtested.** A headless sim of 12,000 runs with life mode on: random play gets funded ~22% (Student) / ~34% (Ex-Big Tech), thoughtful play ~80% / ~72%, "take the money, hype the pitch, smoke and scroll" ~10% / ~15%. Burnout hits about 1% of random Students and 11–18% of the naive players; thoughtful players never burn out in the sim. Of funded runs, thoughtful play reaches a finished villa about 95% (Student) / 57% (Ex-Big Tech) of the time.
 - **Where the time goes.** Each decision is about 48 words of setup, 51 words of options and 24 words of outcome: roughly 40–55 seconds with narration. Walking is a few seconds with the go-to bar. The partner meeting is 2–3 minutes and the debrief 2–3 minutes.
 - **Live AI was tested on the deployed site with real Gemini** (through OpenRouter): 75 card rewrites across three ideas, all keeping their numbers, plus a full playthrough where every live feature answered. Failure paths (refused ideas, number changes, malformed answers, outages, rate limits, the daily cap, a bad key, no credit, a retired model) were tested against stand-in servers. The direct Google key path was tested only against a stand-in.

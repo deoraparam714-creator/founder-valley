@@ -8,18 +8,7 @@ import { Kit } from './env/kit'
 import { KitMeshes } from './env/KitMeshes'
 import { FONTS } from './fonts'
 import { FRONT_Z, LAMP_XS, TREE_XS } from './layout'
-import {
-  asphaltTextures,
-  concreteTextures,
-  coneTexture,
-  kerbTexture,
-  leafTexture,
-  paverTextures,
-  radialTexture,
-  roadDecalTexture,
-  roadMarkingTexture,
-  zebraTexture,
-} from './textures'
+import { coneTexture, leafTexture, radialTexture, roadDecalTexture, zebraTexture } from './textures'
 
 const F = FRONT_Z
 const _m = new THREE.Matrix4()
@@ -258,54 +247,21 @@ function addBench(k: Kit, x: number) {
 }
 
 function addArch(k: Kit) {
+  // posts stand on the kerb edges (z 1.1 / 10.9) so the gantry spans the whole carriageway
   const ax = -38.5
-  const az = 2.6
-  for (const dz of [-3.2, 3.2]) {
+  const az = 6
+  for (const dz of [-4.9, 4.9]) {
     k.cyl('steel', 0.14, 0.16, 6.1, 10, ax, 3.05, az + dz, { color: '#a9aeb2' })
     k.cyl('concrete', 0.35, 0.4, 0.35, 10, ax, 0.17, az + dz, { color: '#8f8a80', uv: 1 })
   }
-  k.box('steel', 0.18, 0.18, 6.8, ax, 6.05, az, { color: '#a9aeb2', uv: 0 })
-  k.box('paint', 0.12, 1.25, 6.6, ax + 0.05, 5.3, az, { color: '#e8ebe6', uv: 0 })
-  k.box('sign', 0.13, 1.13, 6.48, ax + 0.06, 5.3, az, { color: '#1f6b3c', uv: 0 })
-}
-
-/** Low median wall on the far side of the road with painted kerb and shrubs. */
-function addFarVerge(k: Kit, rand: () => number, leaves: Leaf[]) {
-  k.box('concrete', 120, 0.45, 0.9, 0, 0.22, 10.95, { color: '#a49f96' })
-  for (let x = -58; x < 60; x += 1.6 + rand() * 1.8) {
-    leaves.push({
-      x,
-      y: 0.75 + rand() * 0.2,
-      z: 11 + (rand() - 0.5) * 0.4,
-      s: 0.55 + rand() * 0.35,
-      c: _c.setHSL(0.24 + rand() * 0.06, 0.4, 0.22 + rand() * 0.08).clone(),
-    })
-  }
+  k.box('steel', 0.18, 0.18, 10.2, ax, 6.05, az, { color: '#a9aeb2', uv: 0 })
+  k.box('paint', 0.12, 1.25, 7.2, ax + 0.05, 5.3, az, { color: '#e8ebe6', uv: 0 })
+  k.box('sign', 0.13, 1.13, 7.08, ax + 0.06, 5.3, az, { color: '#1f6b3c', uv: 0 })
 }
 
 // ------------------------------------------------------------------ ground surfaces
 
-function useRepeat(t: THREE.Texture | undefined, rx: number, ry: number) {
-  return useMemo(() => {
-    if (!t) return undefined
-    const c = t.clone()
-    c.repeat.set(rx, ry)
-    c.needsUpdate = true
-    return c
-  }, [t, rx, ry])
-}
-
 function Ground() {
-  const asphalt = asphaltTextures()
-  const pavers = paverTextures()
-  const concrete = concreteTextures()
-  const roadMap = useRepeat(asphalt.map, 30, 2.25)
-  const roadRough = useRepeat(asphalt.orm, 30, 2.25)
-  const paveMap = useRepeat(pavers.map, 60, 3.2)
-  const paveRough = useRepeat(pavers.orm, 60, 3.2)
-  const groundMap = useRepeat(concrete.map, 50, 28)
-  const kerbMap = useRepeat(kerbTexture(), 60, 1)
-  const lanes = useRepeat(roadMarkingTexture(), 30, 1)
   const decal = roadDecalTexture()
 
   // pothole & tar patch decals (two instanced meshes sharing one atlas)
@@ -340,31 +296,7 @@ function Ground() {
 
   return (
     <group>
-      {/* dusty ground beyond the street */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, -20]} receiveShadow>
-        <planeGeometry args={[400, 220]} />
-        <meshStandardMaterial map={groundMap} color="#9b8a76" roughness={1} />
-      </mesh>
-      {/* footpath pavers (z -5.2 .. 1.2) */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, -2]} receiveShadow>
-        <planeGeometry args={[120, 6.4]} />
-        <meshStandardMaterial map={paveMap} roughnessMap={paveRough} roughness={1} />
-      </mesh>
-      {/* kerb stones painted black and yellow */}
-      <mesh position={[0, 0.08, 1.3]} receiveShadow>
-        <boxGeometry args={[120, 0.16, 0.4]} />
-        <meshStandardMaterial map={kerbMap} roughness={0.8} />
-      </mesh>
-      {/* road (z 1.5 .. 10.5) */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.0, 6]} receiveShadow>
-        <planeGeometry args={[120, 9]} />
-        <meshStandardMaterial map={roadMap} roughnessMap={roadRough} roughness={1} color="#d8d6d2" />
-      </mesh>
-      {/* lane paint: shoulder line, dashed centre between the two traffic lanes (z 7.8 / 9.6), edge line */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.005, 6]} receiveShadow>
-        <planeGeometry args={[120, 9]} />
-        <meshStandardMaterial map={lanes} transparent depthWrite={false} roughness={0.7} polygonOffset polygonOffsetFactor={-1} />
-      </mesh>
+      {/* the city (city/ground.ts) draws the ground, road, lane paint, kerbs and footpaths; this adds the street's own decals */}
       {/* zebra crossing */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[8, 0.007, 5.75]} receiveShadow>
         <planeGeometry args={[3.2, 7.9]} />
@@ -523,7 +455,6 @@ export function Street() {
     addBench(k, -11)
     addBench(k, 23)
     addArch(k)
-    addFarVerge(k, rand, leaves)
     // potted plants against shop walls (outside the walkable band, z < -4.4)
     for (const [px, c] of [
       [-6.9, '#9b5a3c'],
@@ -539,8 +470,16 @@ export function Street() {
     return { parts: k.build(), leaves }
   }, [])
 
+  // the whole original block hides once the camera is far away (the city's far chunks carry the skyline)
+  const root = useRef<THREE.Group>(null!)
+  useFrame(({ camera }) => {
+    const p = camera.position
+    const v = Math.hypot(p.x, p.z + 5) < 230
+    if (root.current.visible !== v) root.current.visible = v
+  })
+
   return (
-    <group>
+    <group ref={root}>
       <Ground />
       <KitMeshes parts={parts} />
       <Foliage leaves={leaves} />
@@ -562,7 +501,7 @@ export function Street() {
         )
       })}
       {/* Welcome gantry at the start of the block */}
-      <Text font={FONTS.sans} position={[-38.5 + 0.13, 5.32, 2.6]} rotation={[0, Math.PI / 2, 0]} fontSize={0.62} color="#f4f6f2" anchorX="center" anchorY="middle" letterSpacing={0.06}>
+      <Text font={FONTS.sans} position={[-38.5 + 0.13, 5.32, 6]} rotation={[0, Math.PI / 2, 0]} fontSize={0.62} color="#f4f6f2" anchorX="center" anchorY="middle" letterSpacing={0.06}>
         80 FEET ROAD
       </Text>
     </group>

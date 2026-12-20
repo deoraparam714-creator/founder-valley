@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useDrive } from '../world/drive/fleet'
 import { releaseStick, stick } from '../world/playerState'
 
 const R = 58 // px the knob can travel
@@ -6,8 +7,18 @@ const R = 58 // px the knob can travel
 /**
  * Floating virtual joystick for touch screens: put a finger down anywhere on the street and drag.
  * Sits under the HUD; writes to the shared `stick` the Player reads each frame.
+ * Hidden while driving (DriveControls takes over).
  */
 export function TouchStick() {
+  const driving = useDrive((s) => s.current !== null)
+  useEffect(() => {
+    if (driving) releaseStick()
+  }, [driving])
+  if (driving) return null
+  return <Stick />
+}
+
+function Stick() {
   const pointer = useRef<number | null>(null)
   const origin = useRef({ x: 0, y: 0 })
   const [ui, setUi] = useState<null | { ox: number; oy: number; kx: number; ky: number }>(null)

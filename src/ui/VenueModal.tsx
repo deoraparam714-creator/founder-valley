@@ -1,48 +1,15 @@
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
-import { millions, money, STAT_META } from '../game/format'
 import { cardById } from '../game/cards'
 import { applyEffect, diffVisible } from '../game/sim'
 import { useGame } from '../game/store'
-import type { CardOption, Resources } from '../game/types'
 import { VENUES } from '../game/venues'
+import { Activity } from './activities/Activity'
+import { DeltaChips } from './activities/chips'
 import { MentorLine } from './Mentor'
 import { useIsTouch } from './touch'
 
-const ORDER: (keyof Resources)[] = ['cash', 'mrr', 'users', 'runway', 'product', 'brand', 'morale', 'valuation']
-
-export function DeltaChips({ delta, extra = [] }: { delta: Partial<Resources>; extra?: { label: string; good: boolean }[] }) {
-  const chips = ORDER.filter((k) => delta[k] !== undefined).map((k) => {
-    const d = delta[k]!
-    const label = Number.isFinite(d) ? `${STAT_META[k].label} ${STAT_META[k].dfmt(d)}` : `${STAT_META[k].label} ∞`
-    return { label, good: d > 0 }
-  })
-  const all = [...chips, ...extra]
-  if (!all.length) return <span className="text-[12px] text-cream/40">No immediate change</span>
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {all.map((c, i) => (
-        <span
-          key={i}
-          className={`rounded-md px-1.5 py-0.5 font-mono text-[11px] font-bold whitespace-nowrap ${c.good ? 'bg-good/15 text-good' : 'bg-bad/15 text-bad'}`}
-        >
-          {c.label}
-        </span>
-      ))}
-    </div>
-  )
-}
-
-function hiddenChips(opt: CardOption) {
-  const out: { label: string; good: boolean }[] = []
-  const a = opt.effect.add ?? {}
-  if (a.equity) out.push({ label: `Equity ${a.equity > 0 ? '+' : '−'}${Math.abs(a.equity)}%`, good: a.equity > 0 })
-  if (a.burn) out.push({ label: `Burn ${a.burn > 0 ? '+' : '−'}${money(Math.abs(a.burn))}/mo`, good: a.burn < 0 })
-  if (opt.effect.set?.lastPricedPost) out.push({ label: `Priced at ${millions(opt.effect.set.lastPricedPost)} post`, good: false })
-  if (opt.pitchMod) out.push({ label: `Pitch ${opt.pitchMod > 0 ? '+' : '−'}${Math.abs(opt.pitchMod)}`, good: opt.pitchMod > 0 })
-  const months = opt.months ?? 1
-  out.push({ label: months === 0 ? '⏱ Same day' : `⏱ ${months} month${months > 1 ? 's' : ''}`, good: months === 0 })
-  return out
-}
+// The chips moved next to the activities; re-exported here for older imports.
+export { DeltaChips } from './activities/chips'
 
 export function VenueModal() {
   const venueId = useGame((s) => s.venue)!
@@ -111,7 +78,7 @@ export function VenueModal() {
       : 'Back to the street'
 
   return (
-    <div className="absolute inset-0 z-30 flex overflow-y-auto overscroll-contain bg-ink/40 px-6 pt-28 pb-8 backdrop-blur-[2px] compact:bg-ink/70 compact:px-3 compact:pt-3 compact:pb-4">
+    <div data-venue-scroll className="absolute inset-0 z-30 flex overflow-y-auto overscroll-contain bg-ink/40 px-6 pt-28 pb-8 backdrop-blur-[2px] compact:bg-ink/70 compact:px-3 compact:pt-3 compact:pb-4">
       {/* m-auto (not items-center) so a tall card scrolls from its top instead of being clipped */}
       <div className="anim-fade-up m-auto w-full max-w-[760px]">
         {/* venue header */}
@@ -167,26 +134,8 @@ export function VenueModal() {
                   {touch ? 'Tap to see your options' : 'Press Space to see your options'}
                 </button>
               ) : !result ? (
-                <div className="anim-fade-up mt-6 space-y-2.5">
-                  {card.options.map((o, i) => (
-                    <button
-                      key={o.id}
-                      onClick={() => choose(o.id)}
-                      className="group flex w-full items-start gap-4 rounded-2xl border border-cream/12 bg-cream/[0.04] p-4 text-left compact:gap-3 compact:p-3 transition-all duration-150 hover:-translate-y-0.5 hover:border-transparent hover:bg-cream hover:text-ink hover:shadow-[0_16px_40px_-16px_rgba(255,138,91,0.7)] focus-visible:bg-cream focus-visible:text-ink"
-                    >
-                      <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-cream/25 font-mono text-[13px] font-bold group-hover:border-ink/20 group-hover:bg-ink group-hover:text-cream group-focus-visible:bg-ink group-focus-visible:text-cream">
-                        {i + 1}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-[16px] leading-snug font-semibold">{o.label}</span>
-                        <span className="mt-0.5 block text-[13px] text-cream/60 group-hover:text-ink/65 group-focus-visible:text-ink/65">{o.preview}</span>
-                        <span className="mt-2 block">
-                          <DeltaChips delta={previews[i] ?? {}} extra={hiddenChips(o)} />
-                        </span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
+                // the decision as a hands-on activity; it resolves to one option id via the same choose()
+                <Activity key={card.id} card={card} stats={stats} previews={previews} accent={venue.color} onChoose={choose} />
               ) : (
                 <div className="anim-fade-up mt-6">
                   <div className="rounded-2xl border border-cream/10 bg-ink/50 p-5">

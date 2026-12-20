@@ -1,209 +1,307 @@
 /**
- * Ambient Bengaluru traffic on the far side of the road: autos, scooters with riders, hatchbacks and an
- * occasional green-and-cream city bus. Two lanes only (India drives on the left):
- *   z ≈ 7.8 moving +x, z ≈ 9.55 moving -x. Vehicles loop along x ∈ [-60, 60].
- * Everything except the bus is instanced (one draw call per material per vehicle type, wheels included);
- * the frame loop allocates nothing. ≤ 10 vehicles.
+ * City traffic and the parked rental fleet, instanced: one draw call per material per vehicle kind (wheels and
+ * riders included), whatever the number of vehicles. The simulation lives in drive/traffic.ts (lanes, turns
+ * along curves at junctions, signals, gaps, yielding, braking and honking for the player); this file only
+ * draws it. Vehicles outside the view are skipped, riders only drawn up close. The frame loop allocates nothing.
  *
  * Also exports BusStop, a kerb-side shelter prop (the lead places it and adds obstacles).
  */
 import { Text } from '@react-three/drei'
 import { useFrame, type ThreeElements } from '@react-three/fiber'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
+import type { DriveKind } from './city/plan'
+import { currentVehicle, FLEET } from './drive/fleet'
+import { DRIVE_KINDS, SPECS } from './drive/specs'
+import { CARS, MAX_CARS, resetTraffic, stepTraffic, trafficConfig } from './drive/traffic'
 import { FONTS } from './fonts'
-import { wheelMatrix } from './Vehicles'
+import { useGraphics } from './graphics'
+import { sharedModel, wheelMatrix } from './Vehicles'
 import { castsShadow, getMat, Kit, type Parts } from './vehicles/kit'
 import { KitMeshes, useKitEnv } from './vehicles/KitMeshes'
-import { autoModel, busModel, hatchModel, scooterModel, type Model } from './vehicles/models'
+import { riderParts, type Model, type RiderKind } from './vehicles/models'
 
-type TType = 'auto' | 'scooter' | 'hatch' | 'bus'
+/** Tinted per instance: body paint, rider shirts, helmets. */
+const TINT: Record<string, 'paint' | 'shirt' | 'helmet'> = { paintInst: 'paint', shirt: 'shirt', helmet: 'helmet' }
 
-export const TRAFFIC_LANES = [
-  { z: 7.8, dir: 1, speed: 6.2 },
-  { z: 9.55, dir: -1, speed: 7.6 },
-] as const
-
-const SPAN = 120 // x ∈ [-60, 60]
-
-interface Slot {
-  type: TType
-  lane: 0 | 1
-  off: number
-  /** only shows up on every other lap */
-  occasional?: boolean
+const RIDER: Record<DriveKind, RiderKind> = {
+  scooter: 'scooter',
+  bike: 'bike',
+  auto: 'auto',
+  hatch: 'car',
+  suv: 'car',
+  luxury: 'car',
+  truck: 'car',
+  bus: 'car',
 }
 
-const SLOTS: Slot[] = [
-  { type: 'bus', lane: 0, off: 0, occasional: true },
-  { type: 'auto', lane: 0, off: 25 },
-  { type: 'scooter', lane: 0, off: 47 },
-  { type: 'hatch', lane: 0, off: 71 },
-  { type: 'auto', lane: 0, off: 96 },
-  { type: 'auto', lane: 1, off: 8 },
-  { type: 'scooter', lane: 1, off: 33 },
-  { type: 'hatch', lane: 1, off: 57 },
-  { type: 'scooter', lane: 1, off: 82 },
-  { type: 'auto', lane: 1, off: 104 },
-]
+/** Beyond this, riders and drivers aren't drawn (they're a few pixels tall). */
+const RIDER_DIST = 75
 
-const TINTS: Record<string, string[]> = {
-  'hatch:paintInst': ['#e8e8e4', '#a7acb1', '#a3231c', '#27466f', '#3b3b3d'],
-  'scooter:paintInst': ['#d9d9d4', '#1d5aa0', '#8e1b1b', '#2a2a2c', '#5f8a3a'],
-  'scooter:shirt': ['#2d6cdf', '#e8e2d0', '#8b1e3f', '#3f7d4f', '#f0b429'],
-  'scooter:helmet': ['#121212', '#c8102e', '#efefef', '#1f4e9c', '#d7b021'],
+interface Part {
+  key: string
+  mesh: THREE.InstancedMesh
+  tint: 'paint' | 'shirt' | 'helmet' | null
 }
 
-const models: Partial<Record<TType, Model>> = {}
-function trafficModel(t: TType): Model {
-  let m = models[t]
-  if (!m) {
-    m = t === 'auto' ? autoModel() : t === 'scooter' ? scooterModel({ paint: 'paintInst', rider: true }) : t === 'hatch' ? hatchModel() : busModel()
-    models[t] = m
-  }
-  return m
-}
-
-interface Fleet {
-  type: TType
+interface Batch {
+  kind: DriveKind
   model: Model
-  slots: number[] // indices into SLOTS
-  bodies: THREE.InstancedMesh[]
+  cap: number
+  bodies: Part[]
   wheels: THREE.InstancedMesh[]
+  riders: Part[]
+  /** for car-type drivers: the seat placement (the shared driver figure sits at the origin) */
+  seat: THREE.Matrix4 | null
+  n: number
+  nr: number
 }
 
 // scratch
-const _mv = new THREE.Matrix4()
+const _m = new THREE.Matrix4()
 const _mw = new THREE.Matrix4()
 const _mo = new THREE.Matrix4()
 const _pos = new THREE.Vector3()
 const _quat = new THREE.Quaternion()
+const _qz = new THREE.Quaternion()
 const _one = new THREE.Vector3(1, 1, 1)
 const _Y = new THREE.Vector3(0, 1, 0)
-const _zero = new THREE.Matrix4().makeScale(0, 0, 0)
+const _Z = new THREE.Vector3(0, 0, 1)
 const _col = new THREE.Color()
+const _frustum = new THREE.Frustum()
+const _proj = new THREE.Matrix4()
+const _sphere = new THREE.Sphere()
+const _dir = new THREE.Vector3()
+const _sx = new THREE.Vector3()
+
+function instanced(g: THREE.BufferGeometry, mat: THREE.Material, cap: number, key: string) {
+  const im = new THREE.InstancedMesh(g, mat, cap)
+  im.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+  im.frustumCulled = false
+  im.castShadow = castsShadow(key)
+  im.receiveShadow = true
+  im.count = 0
+  im.visible = false
+  return im
+}
+
+let blobTex: THREE.Texture | null = null
+function blobTexture() {
+  if (blobTex) return blobTex
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const x = c.getContext('2d')!
+  const g = x.createRadialGradient(32, 32, 4, 32, 32, 32)
+  g.addColorStop(0, 'rgba(0,0,0,0.85)')
+  g.addColorStop(0.55, 'rgba(0,0,0,0.5)')
+  g.addColorStop(1, 'rgba(0,0,0,0)')
+  x.fillStyle = g
+  x.fillRect(0, 0, 64, 64)
+  blobTex = new THREE.CanvasTexture(c)
+  return blobTex
+}
+
+/** Parked rentals' paint as hex ints (computed once). */
+const PARKED_PAINT = new Map<string, number>()
+function paintOf(id: string, css: string) {
+  let v = PARKED_PAINT.get(id)
+  if (v === undefined) {
+    v = new THREE.Color(css).getHex()
+    PARKED_PAINT.set(id, v)
+  }
+  return v
+}
 
 export function Traffic() {
   useKitEnv()
-  const fleets = useMemo<Fleet[]>(() => {
-    const out: Fleet[] = []
-    for (const type of ['auto', 'scooter', 'hatch'] as const) {
-      const model = trafficModel(type)
-      const slots = SLOTS.map((s, i) => (s.type === type ? i : -1)).filter((i) => i >= 0)
-      const mk = (parts: Parts, count: number, tint: boolean) =>
-        Object.entries(parts).map(([key, g]) => {
-          const im = new THREE.InstancedMesh(g, getMat(key), count)
-          im.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-          im.frustumCulled = false
-          im.castShadow = castsShadow(key)
-          im.receiveShadow = true
-          const pal = tint ? TINTS[`${type}:${key}`] : undefined
-          if (pal) for (let i = 0; i < count; i++) im.setColorAt(i, _col.set(pal[(i * 3 + type.length) % pal.length]))
-          for (let i = 0; i < count; i++) im.setMatrixAt(i, _zero)
-          return im
-        })
-      out.push({ type, model, slots, bodies: mk(model.parts, slots.length, true), wheels: mk(model.wheel, slots.length * model.wheels.length, false) })
+  const quality = useGraphics((s) => s.quality)
+
+  const { batches, byKind, blobs, root } = useMemo(() => {
+    const root = new THREE.Group()
+    root.name = 'traffic'
+    const batches: Batch[] = []
+    const byKind = {} as Record<DriveKind, Batch>
+    for (const kind of DRIVE_KINDS) {
+      const model = sharedModel(kind)
+      const parked = FLEET.filter((d) => d.owner === 'rental' && d.kind === kind).length
+      const cap = MAX_CARS + parked
+      const bodies: Part[] = Object.keys(model.parts).map((key) => ({
+        key,
+        mesh: instanced(model.parts[key], getMat(key), cap, key),
+        tint: TINT[key] === 'paint' ? 'paint' : null,
+      }))
+      const wheels = Object.keys(model.wheel).map((key) => instanced(model.wheel[key], getMat(key), cap * model.wheels.length, key))
+      const rp = riderParts(RIDER[kind])
+      const riders: Part[] = Object.keys(rp).map((key) => {
+        const mesh = instanced(rp[key], getMat(key), MAX_CARS, key)
+        mesh.castShadow = false
+        return { key, mesh, tint: TINT[key] && TINT[key] !== 'paint' ? TINT[key] : null }
+      })
+      let seat: THREE.Matrix4 | null = null
+      if (RIDER[kind] === 'car') {
+        const s = SPECS[kind].seat
+        const k = s.scale / 0.8
+        seat = new THREE.Matrix4().compose(new THREE.Vector3(s.x, s.y, s.z), new THREE.Quaternion(), new THREE.Vector3(k, k, k))
+      }
+      const b: Batch = { kind, model, cap, bodies, wheels, riders, seat, n: 0, nr: 0 }
+      batches.push(b)
+      byKind[kind] = b
+      for (const p of bodies) root.add(p.mesh)
+      for (const w of wheels) root.add(w)
+      for (const r of riders) root.add(r.mesh)
     }
-    return out
+    // soft contact shadows under every vehicle (all there is on LOW)
+    const blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
+    const blobMat = new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, opacity: 0.5 })
+    const blobs = new THREE.InstancedMesh(blobGeo, blobMat, MAX_CARS + FLEET.length)
+    blobs.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    blobs.frustumCulled = false
+    blobs.renderOrder = -1
+    blobs.count = 0
+    root.add(blobs)
+    return { batches, byKind, blobs, root }
   }, [])
-  useEffect(() => () => fleets.forEach((f) => [...f.bodies, ...f.wheels].forEach((m) => m.dispose())), [fleets])
 
-  const bus = trafficModel('bus')
-  const busGroup = useRef<THREE.Group>(null!)
-  const busBody = useRef<THREE.Group>(null!)
-  const busWheels = useRef<THREE.Group>(null!)
-  const state = useMemo(() => ({ t: 0, angle: new Float32Array(SLOTS.length) }), [])
+  useEffect(() => {
+    resetTraffic()
+    return () => {
+      for (const b of batches) {
+        for (const p of b.bodies) p.mesh.dispose()
+        for (const w of b.wheels) w.dispose()
+        for (const r of b.riders) r.mesh.dispose()
+      }
+      blobs.geometry.dispose()
+      ;(blobs.material as THREE.Material).dispose()
+      blobs.dispose()
+    }
+  }, [batches, blobs])
 
-  useFrame((_, dt) => {
-    const d = Math.min(dt, 0.1)
-    state.t += d
-    const t = state.t
-    for (const f of fleets) {
-      const nW = f.model.wheels.length
-      for (let j = 0; j < f.slots.length; j++) {
-        const si = f.slots[j]
-        const placed = place(si, t, d, f.model.wheelR, state.angle)
-        if (!placed) {
-          for (const im of f.bodies) im.setMatrixAt(j, _zero)
-          for (const im of f.wheels) for (let w = 0; w < nW; w++) im.setMatrixAt(j * nW + w, _zero)
-          continue
-        }
-        for (const im of f.bodies) im.setMatrixAt(j, _mv)
-        for (let w = 0; w < nW; w++) {
-          wheelMatrix(_mw, f.model.wheels[w], state.angle[si])
-          _mo.multiplyMatrices(_mv, _mw)
-          for (const im of f.wheels) im.setMatrixAt(j * nW + w, _mo)
-        }
-      }
-      for (const im of f.bodies) im.instanceMatrix.needsUpdate = true
-      for (const im of f.wheels) im.instanceMatrix.needsUpdate = true
+  // LOW: fewer vehicles, no real shadows (the blobs do it); HIGH: real shadows from the bodies
+  useEffect(() => {
+    const high = quality === 'high'
+    trafficConfig.target = high ? 40 : 16
+    for (const b of batches) {
+      for (const p of b.bodies) p.mesh.castShadow = high && castsShadow(p.key)
+      for (const w of b.wheels) w.castShadow = high
     }
-    // the bus (single, not instanced: it carries route-sign text)
-    const bi = 0
-    const ok = place(bi, t, d, bus.wheelR, state.angle)
-    const g = busGroup.current
-    g.visible = ok
-    if (ok) {
-      _mv.decompose(g.position, g.quaternion, g.scale)
-      const ws = busWheels.current.children
-      for (let w = 0; w < ws.length; w++) {
-        wheelMatrix(_mw, bus.wheels[w], state.angle[bi])
-        _mw.decompose(ws[w].position, ws[w].quaternion, ws[w].scale)
-      }
+    ;(blobs.material as THREE.MeshBasicMaterial).opacity = high ? 0.3 : 0.55
+  }, [quality, batches, blobs])
+
+  useFrame((state, rawDt) => {
+    const dt = Math.min(rawDt, 1 / 20)
+    const cam = state.camera
+    cam.getWorldDirection(_dir)
+    stepTraffic(dt, performance.now() / 1000, cam.position.x, cam.position.z, _dir.x, _dir.z)
+
+    _proj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
+    _frustum.setFromProjectionMatrix(_proj)
+    for (const b of batches) {
+      b.n = 0
+      b.nr = 0
     }
+    let nb = 0
+    const cx = cam.position.x
+    const cz = cam.position.z
+    const t = state.clock.elapsedTime
+
+    // AI traffic
+    for (let i = 0; i < CARS.length; i++) {
+      const c = CARS[i]
+      if (!c.on) continue
+      const b = byKind[c.kind]
+      const sp = SPECS[c.kind]
+      _sphere.center.set(c.x, sp.height / 2, c.z)
+      _sphere.radius = sp.length / 2 + 1.5
+      if (!_frustum.intersectsSphere(_sphere)) continue
+      const bob = c.v > 0.5 ? Math.sin(t * 9 + i * 2.1) * 0.008 + Math.sin(t * 3.3 + i) * 0.006 : 0
+      const near = Math.hypot(c.x - cx, c.z - cz) < RIDER_DIST
+      nb = add(b, nb, c.x, bob, c.z, c.h, c.lean, c.wheel, c.steer, c.paint, near, c.shirt, c.helmet)
+    }
+    // the parked rentals (not the one you're driving: Player draws that)
+    const cur = currentVehicle()
+    for (const d of FLEET) {
+      if (d.owner !== 'rental' || !d.active || d === cur) continue
+      const sp = SPECS[d.kind]
+      const bd = d.body
+      _sphere.center.set(bd.x, sp.height / 2, bd.z)
+      _sphere.radius = sp.length / 2 + 1.5
+      if (!_frustum.intersectsSphere(_sphere)) continue
+      nb = add(byKind[d.kind], nb, bd.x, 0, bd.z, bd.heading, bd.lean, 0, 0, paintOf(d.id, d.paint), false, 0, 0)
+    }
+
+    for (const b of batches) {
+      for (const p of b.bodies) finish(p.mesh, b.n)
+      for (const w of b.wheels) finish(w, b.n * b.model.wheels.length)
+      for (const r of b.riders) finish(r.mesh, b.nr)
+    }
+    finish(blobs, nb)
   })
 
-  return (
-    <group>
-      {fleets.map((f) => (
-        <group key={f.type}>
-          {[...f.bodies, ...f.wheels].map((m) => (
-            <primitive key={m.uuid} object={m} />
-          ))}
-        </group>
-      ))}
-      <group ref={busGroup}>
-        <group ref={busBody}>
-          <KitMeshes parts={bus.parts} />
-          <Text font={FONTS.mono} position={[0, 2.9, 5.2]} fontSize={0.22} color="#ffb13b" anchorX="center" anchorY="middle" letterSpacing={0.06}>
-            201 KORAMANGALA
-          </Text>
-          <Text font={FONTS.mono} position={[1.275, 2.82, 3.6]} rotation={[0, Math.PI / 2, 0]} fontSize={0.17} color="#ffb13b" anchorX="center" anchorY="middle" letterSpacing={0.04}>
-            201 KORAMANGALA
-          </Text>
-          <Text font={FONTS.mono} position={[0.62, 2.9, -5.21]} rotation={[0, Math.PI, 0]} fontSize={0.2} color="#ffb13b" anchorX="center" anchorY="middle">
-            201
-          </Text>
-        </group>
-        <group ref={busWheels}>
-          {bus.wheels.map((_, i) => (
-            <group key={i}>
-              <KitMeshes parts={bus.wheel} />
-            </group>
-          ))}
-        </group>
-      </group>
-    </group>
-  )
+  /** Write one vehicle (and its rider) into its batch; returns the new blob count. */
+  function add(
+    b: Batch,
+    nb: number,
+    x: number,
+    y: number,
+    z: number,
+    h: number,
+    lean: number,
+    wheel: number,
+    steer: number,
+    paint: number,
+    rider: boolean,
+    shirt: number,
+    helmet: number,
+  ) {
+    if (b.n >= b.cap) return nb
+    const i = b.n++
+    _quat.setFromAxisAngle(_Y, h)
+    if (lean !== 0) {
+      _qz.setFromAxisAngle(_Z, -lean)
+      _quat.multiply(_qz)
+    }
+    _pos.set(x, y, z)
+    _m.compose(_pos, _quat, _one)
+    for (const p of b.bodies) {
+      p.mesh.setMatrixAt(i, _m)
+      if (p.tint === 'paint') p.mesh.setColorAt(i, _col.setHex(paint))
+    }
+    const nw = b.model.wheels.length
+    for (let w = 0; w < nw; w++) {
+      wheelMatrix(_mw, b.model.wheels[w], wheel, steer)
+      _mo.multiplyMatrices(_m, _mw)
+      for (const wm of b.wheels) wm.setMatrixAt(i * nw + w, _mo)
+    }
+    if (rider) {
+      const r = b.nr++
+      if (b.seat) _mo.multiplyMatrices(_m, b.seat)
+      else _mo.copy(_m)
+      for (const p of b.riders) {
+        p.mesh.setMatrixAt(r, _mo)
+        if (p.tint === 'shirt') p.mesh.setColorAt(r, _col.setHex(shirt))
+        else if (p.tint === 'helmet') p.mesh.setColorAt(r, _col.setHex(helmet))
+      }
+    }
+    // contact shadow
+    const sp = SPECS[b.kind]
+    _sx.set(sp.width * 1.3, 1, sp.length * 1.08)
+    _pos.set(x, 0.035, z)
+    _quat.setFromAxisAngle(_Y, h)
+    _mo.compose(_pos, _quat, _sx)
+    blobs.setMatrixAt(nb, _mo)
+    return nb + 1
+  }
+
+  return <primitive object={root} />
 }
 
-/** Compute slot si's world matrix into _mv and advance its wheel angle. Returns false when hidden. */
-function place(si: number, t: number, dt: number, wheelR: number, angle: Float32Array) {
-  const s = SLOTS[si]
-  const lane = TRAFFIC_LANES[s.lane]
-  const wob = 1.2 * Math.sin(t * 0.37 + si * 1.7)
-  const dist = s.off + lane.speed * t + wob
-  const lap = Math.floor(dist / SPAN)
-  const v = lane.speed + 1.2 * 0.37 * Math.cos(t * 0.37 + si * 1.7)
-  angle[si] = (angle[si] + (v * dt) / wheelR) % (Math.PI * 2)
-  if (s.occasional && lap % 2 !== 0) return false
-  const u = dist - lap * SPAN - SPAN / 2
-  const x = lane.dir > 0 ? u : -u
-  const bob = Math.sin(t * 9 + si * 2.1) * 0.008 + Math.sin(t * 3.3 + si) * 0.006
-  _pos.set(x, bob, lane.z)
-  _quat.setFromAxisAngle(_Y, lane.dir > 0 ? Math.PI / 2 : -Math.PI / 2)
-  _mv.compose(_pos, _quat, _one)
-  return true
+function finish(m: THREE.InstancedMesh, n: number) {
+  m.count = n
+  m.visible = n > 0
+  if (n > 0) {
+    m.instanceMatrix.needsUpdate = true
+    if (m.instanceColor) m.instanceColor.needsUpdate = true
+  }
 }
 
 /* ------------------------------------------------------------------ */

@@ -783,3 +783,6 @@ export function disposeTextures() {
   }
   cache.clear()
 }
+
+/** Helpers for other procedural texture builders (the city texture layers and sign atlas). */
+export const texHelpers = { canvas, tex, fbmField, paint, blotch, crack, clamp255 }

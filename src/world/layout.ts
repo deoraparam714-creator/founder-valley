@@ -66,8 +66,8 @@ OBSTACLES.push(
 /** Bengaluru street props: parked autos on the road side, a chai cart on the pavement. */
 export const PROPS = {
   autos: [
-    { x: -23.5, z: 4.4, rot: 0 },
-    { x: 27, z: 4.6, rot: Math.PI },
+    { x: -21.5, z: 2.45, rot: 0 },
+    { x: 27, z: 2.45, rot: Math.PI },
   ],
   chai: { x: -6.8, z: -1.9 },
 }

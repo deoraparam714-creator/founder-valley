@@ -12,10 +12,10 @@ import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import type { TimeOfDay } from '../game/life'
 import { useGame } from '../game/store'
-import { applyNightBindings, atmo, LAMP, skyUniforms } from './env/atmoState'
-import { useGraphics } from './graphics'
-import { LAMP_XS } from './layout'
-import { player } from './playerState'
+import { applyNightBindings, atmo, skyUniforms } from './env/atmoState'
+import { CITY_LIGHTS, nearestLights } from './city/lights'
+import { cityFocus } from './city/focus'
+import { cityDetailFor, useGraphics } from './graphics'
 import { SkyDome } from './Sky'
 
 export { atmo, nightBind, useNightBind } from './env/atmoState'
@@ -299,8 +299,9 @@ function disposeScene(s: THREE.Scene) {
 // ------------------------------------------------------------------ component
 
 const _target = new THREE.Vector3()
-const lampOrder = LAMP_XS.map((_, i) => i)
-const byDistance = (a: number, b: number) => Math.abs(LAMP_XS[a] - player.pos.x) - Math.abs(LAMP_XS[b] - player.pos.x)
+const MAX_LAMPS = 4
+const lampIdx = new Int32Array(MAX_LAMPS)
+const lampDist = new Float32Array(MAX_LAMPS)
 
 /** Reads the current time of day from the store (falls back to 'evening' until life.time exists). */
 function useTimeOfDay(): TimeOfDay {
@@ -376,9 +377,11 @@ export function Atmosphere({ time: forced }: { time?: TimeOfDay } = {}) {
     l.shadow.map = null
   }, [shadowSize])
 
-  const nLamps = quality === 'high' ? 4 : 2
+  const knobs = cityDetailFor(quality)
+  const nLamps = Math.min(MAX_LAMPS, knobs.lamps)
+  const lampTick = useRef(0)
 
-  useFrame((_, rawDt) => {
+  useFrame(({ camera }, rawDt) => {
     const dt = Math.min(rawDt, 0.1)
     const b = blend
     if (b.t < 1 || !b.applied) {
@@ -407,8 +410,6 @@ export function Atmosphere({ time: forced }: { time?: TimeOfDay } = {}) {
       hemi.current.groundColor.copy(c.hemiGround)
       hemi.current.intensity = c.hemiInt
       fog.current.color.copy(c.fog)
-      fog.current.near = c.fogNear
-      fog.current.far = c.fogFar
       bg.current.copy(c.skyHorizon)
       ;(scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = c.envInt
       if (s > 0.5 && b.env !== atmo.time) {
@@ -419,21 +420,36 @@ export function Atmosphere({ time: forced }: { time?: TimeOfDay } = {}) {
       b.applied = true
     }
 
-    // sun (or moon) follows the player so the shadow frustum covers what the camera sees
+    // fog: tighter on low quality (less of the city is drawn), opened up as the camera climbs so aerial views read
+    const climb = Math.min(2.5, Math.max(0, (camera.position.y - 8) / 40))
+    const fs = knobs.fogScale * (1 + climb)
+    fog.current.near = b.cur.fogNear * fs
+    fog.current.far = b.cur.fogFar * fs
+    atmo.fogFar = fog.current.far
+    atmo.fogColor.copy(fog.current.color)
+
+    // sun (or moon) follows the focus (the player) so the shadow frustum covers what the camera sees
     const l = sun.current
-    _target.set(player.pos.x, 0, player.pos.z - 4)
+    _target.set(cityFocus.x, 0, cityFocus.z - 4)
     l.position.copy(atmo.sunDir).multiplyScalar(60).add(_target)
     l.target.position.copy(_target)
     l.target.updateMatrixWorld()
 
-    // a few real point lights, parked under the street lamps nearest the player (count fixed → no shader recompiles)
-    lampOrder.sort(byDistance)
+    // a few real point lights, parked under the lamps nearest the focus (count fixed -> no shader recompiles)
     const k = Math.max(0, (atmo.night - 0.25) / 0.75)
+    if (k > 0 && --lampTick.current <= 0) {
+      lampTick.current = 12
+      nearestLights(cityFocus.x, cityFocus.z, nLamps, lampIdx, lampDist)
+      for (let i = 0; i < nLamps; i++) {
+        const pl = lamps.current[i]
+        const j = lampIdx[i]
+        if (!pl || j < 0) continue
+        pl.position.set(CITY_LIGHTS.x[j], CITY_LIGHTS.y[j] - 0.35, CITY_LIGHTS.z[j])
+      }
+    }
     for (let i = 0; i < nLamps; i++) {
       const pl = lamps.current[i]
-      if (!pl) continue
-      pl.position.set(LAMP_XS[lampOrder[i]], LAMP.headY - 0.35, LAMP.headZ - 0.2)
-      pl.intensity = k * 26
+      if (pl) pl.intensity = lampIdx[i] < 0 ? 0 : k * 26
     }
   })
 

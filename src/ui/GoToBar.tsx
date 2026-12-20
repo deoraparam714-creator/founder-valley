@@ -3,8 +3,10 @@ import { VENUE_CARDS } from '../game/cards'
 import { TIERS } from '../game/life'
 import { useGame } from '../game/store'
 import { VENUES } from '../game/venues'
+import { useInteract } from '../world/interact'
 import { DOORS, HOME_DOOR } from '../world/layout'
-import { goTo, player } from '../world/playerState'
+import { useFx } from '../world/Player'
+import { goTo, player, teleport } from '../world/playerState'
 
 /**
  * One-tap travel: the founder walks themselves to the door (you still see the street).
@@ -14,6 +16,28 @@ const SHORT: Record<string, string> = { vc: 'Kaveri Ridge' }
 /** Phone labels: four buttons have to fit across a portrait screen. */
 const TINY: Record<string, string> = { home: 'Home', coffee: 'Kaapi', cowork: 'Jugaad', vc: 'Kaveri' }
 const HOME = { venue: 'home' as const, ...HOME_DOOR }
+/** The sidewalk lane the founder walks along in front of the four doors (same as goTo; clear of the parked own ride at z 2.5). */
+const LANE = -0.75
+
+/**
+ * Walk if the door is just down the street; otherwise (another district, or in a vehicle)
+ * fade across like booking an auto, then walk the last few steps to the door.
+ */
+function travel(venue: string, door: { x: number; z: number }) {
+  const far = Math.abs(player.pos.z - LANE) > 6 || Math.abs(player.pos.x - door.x) > 70
+  if (!far && !player.vehicle) {
+    goTo(venue, door)
+    return
+  }
+  const fx = useFx.getState()
+  fx.setFade(true)
+  setTimeout(() => {
+    // teleport() leaves any vehicle parked where it stands (the driving system watches teleportedAt)
+    teleport(door.x + (door.x > player.pos.x ? -3 : 3), LANE, Math.PI)
+    goTo(venue, door)
+    setTimeout(() => fx.setFade(false), 120)
+  }, 380)
+}
 
 export function GoToBar({ touch }: { touch: boolean }) {
   const [x, setX] = useState(player.pos.x)
@@ -32,6 +56,7 @@ export function GoToBar({ touch }: { touch: boolean }) {
   const pitchNow = chapter === 1 && !evening && (mrr >= 4 || runway < 3 || streetDone)
   const homeOpen = canEnter('home') === true
   const ride = TIERS[tier].ride
+  const driving = useInteract((s) => s.driving)
   useEffect(() => {
     const id = setInterval(() => {
       setX(player.pos.x)
@@ -67,7 +92,7 @@ export function GoToBar({ touch }: { touch: boolean }) {
               key={d.venue}
               data-goto={d.venue}
               onClick={() => {
-                goTo(d.venue, d)
+                travel(d.venue, d)
                 setTarget(d.venue)
               }}
               className={`flex min-w-0 items-center gap-1.5 rounded-xl px-2.5 py-2 text-left md:px-3 text-[12.5px] font-semibold transition-colors md:text-[13px] ${
@@ -90,8 +115,12 @@ export function GoToBar({ touch }: { touch: boolean }) {
         {evening
           ? 'The day is done. Head home.'
           : touch
-            ? 'Drag anywhere to walk, or tap a place to go there'
-            : 'W A S D to walk, Shift to hurry, V to switch camera, or click a place'}
+            ? driving
+              ? 'Tap a place and we will park and take you there'
+              : 'Drag anywhere to walk, or tap a place to go there'
+            : driving
+              ? 'W S to drive, A D to steer, E to get out, or click a place'
+              : 'W A S D to walk, Shift to hurry, V to camera, M for the map, or click a place'}
       </div>
     </div>
   )

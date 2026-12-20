@@ -256,7 +256,7 @@ function rng(seed: number) {
   }
 }
 
-function canvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D, r: () => number) => void, seed = 1, srgb = true) {
+export function canvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D, r: () => number) => void, seed = 1, srgb = true) {
   const cv = document.createElement('canvas')
   cv.width = w
   cv.height = h
@@ -270,7 +270,8 @@ function canvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D, r: 
 }
 
 const texCache = new Map<string, THREE.Texture>()
-function tex(key: string, make: () => THREE.Texture) {
+/** A cached procedural texture (built once on first use). */
+export function tex(key: string, make: () => THREE.Texture) {
   let t = texCache.get(key)
   if (!t) texCache.set(key, (t = make()))
   return t

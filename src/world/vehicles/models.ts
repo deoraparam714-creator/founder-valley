@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
-import { defineMat, extrudeSide, Kit, paintKey, profileWithArches, wheelParts, type P2, type Parts, type RimStyle, type V3 } from './kit'
+import { canvasTex, defineMat, extrudeSide, Kit, paintKey, profileWithArches, tex, wheelParts, type P2, type Parts, type RimStyle, type V3 } from './kit'
 
 export interface WheelDef {
   pos: V3
@@ -35,6 +35,17 @@ defineMat('paintInst', {
 })
 defineMat('shirt', { make: () => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9 }) })
 defineMat('helmet', { make: () => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.3, metalness: 0.1 }), env: 0.6 })
+// Painted / printed surfaces (canvas textures, built on first use in the browser).
+defineMat('busBoard', { make: () => new THREE.MeshBasicMaterial({ map: busBoardTex(), toneMapped: false }), noShadow: true })
+defineMat('truckSide', { make: () => new THREE.MeshStandardMaterial({ map: truckSideTex(), roughness: 0.62, metalness: 0.05 }), env: 0.25 })
+defineMat('truckBack', { make: () => new THREE.MeshStandardMaterial({ map: truckBackTex(), roughness: 0.62, metalness: 0.05 }), env: 0.25 })
+
+/** Remap a plane's v coordinates to the band [v0, v1] of its texture (several labels share one canvas). */
+function uvRows(g: THREE.BufferGeometry, v0: number, v1: number) {
+  const uv = g.attributes.uv as THREE.BufferAttribute
+  for (let i = 0; i < uv.count; i++) uv.setY(i, v0 + (v1 - v0) * uv.getY(i))
+  return g
+}
 
 const DARK = '#141416'
 const TRIM = '#1d1e21'
@@ -195,10 +206,10 @@ function mirrorPair(k: Kit, paint: string, x: number, y: number, z: number) {
   }
 }
 
-export function luxuryModel(): Model {
+export function luxuryModel(o: { paint?: string } = {}): Model {
   const s = LUX
   const k = new Kit()
-  const paint = paintKey('#0f2142', { metal: 0.6, rough: 0.26 })
+  const paint = o.paint ?? paintKey('#0f2142', { metal: 0.6, rough: 0.26 })
   const { bodyHalf, glassHalf } = carShell(k, s, paint)
   carInterior(k, s, { dashZ: 0.62, frontSeatZ: -0.3, rearSeatZ: -1.38, seatY: 0.45 })
   // --- front: tall chrome grille with horizontal slats (no badge) ---
@@ -262,10 +273,10 @@ export function luxuryModel(): Model {
   }
 }
 
-export function suvModel(): Model {
+export function suvModel(o: { paint?: string } = {}): Model {
   const s = SUV
   const k = new Kit()
-  const paint = paintKey('#e8eaeb', { metal: 0.25, rough: 0.3 })
+  const paint = o.paint ?? paintKey('#e8eaeb', { metal: 0.25, rough: 0.3 })
   // contrast black "floating" roof
   const { bodyHalf, glassHalf } = carShell(k, s, paint, 'vcGloss', '#0c0d0f')
   carInterior(k, s, { dashZ: 0.62, frontSeatZ: -0.3, rearSeatZ: -1.3, seatY: 0.6 })
@@ -323,11 +334,12 @@ export function suvModel(): Model {
   }
 }
 
-/** Generic small hatchback for traffic (paint tinted per instance). */
-export function hatchModel(): Model {
+/** Generic small hatchback for traffic and rentals (paint tinted per instance by default). */
+export function hatchModel(o: { paint?: string } = {}): Model {
   const s = HATCH
   const k = new Kit()
-  const { bodyHalf } = carShell(k, s, 'paintInst')
+  const paint = o.paint ?? 'paintInst'
+  const { bodyHalf } = carShell(k, s, paint)
   carInterior(k, s, { dashZ: 0.55, frontSeatZ: -0.25, rearSeatZ: -1.1, seatY: 0.42 })
   for (const sx of [-1, 1]) {
     k.box('vc', [0.3, 0.13, 0.08], [sx * 0.56, 0.66, 1.86], '#15161a')
@@ -337,14 +349,23 @@ export function hatchModel(): Model {
     for (const z of [0.78, -0.4]) k.box('vc', [0.008, 0.56, 0.008], [sx * (bodyHalf(0.6, z) + 0.003), 0.6, z], '#1a1b1e')
     k.box('vc', [0.04, 0.08, 3.1], [sx * (bodyHalf(0.28, 0) + 0.01), 0.27, 0], TRIM)
   }
-  mirrorPair(k, 'paintInst', 0.88, 0.92, 0.66)
+  mirrorPair(k, paint, 0.88, 0.92, 0.66)
   k.box('vc', [0.7, 0.14, 0.05], [0, 0.55, 1.92], '#0c0c0e')
   k.box('vc', [1.6, 0.16, 0.08], [0, 0.32, 1.9], TRIM)
   k.box('vc', [1.6, 0.16, 0.08], [0, 0.32, -1.9], TRIM)
   k.box('vc', [0.46, 0.12, 0.02], [0, 0.4, 1.95], '#f4f4f0')
   k.box('vc', [0.46, 0.12, 0.02], [0, 0.52, -1.935], '#f4f4f0')
   const w = carWheels(s, 'alloy')
-  return { parts: k.build(), ...w, wheelR: s.wheelR, plates: [], length: s.L }
+  return {
+    parts: k.build(),
+    ...w,
+    wheelR: s.wheelR,
+    plates: [
+      { pos: [0, 0.52, -1.947], rot: [0, Math.PI, 0], w: 0.46 },
+      { pos: [0, 0.4, 1.962], rot: [0, 0, 0], w: 0.46 },
+    ],
+    length: s.L,
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -467,9 +488,7 @@ export function scooterModel(o: { paint: string; worn?: boolean; helmet?: boolea
     k.sphere('glass', 0.13, [0.33, 0.86, 0.5], undefined, [0.8, 0.5, 0.6], 8)
     k.box('vc', [0.01, 0.06, 0.12], [0.44, 0.86, 0.44], '#3a3a3a', [0, 0, 0.5])
   }
-  if (o.rider) {
-    seatedFigure(k, { hip: [0, 0.9, -0.36], grip: [0.37, 1.08, 0.42], foot: [0.12, 0.34, 0.18], shirtKey: 'shirt', helmet: 'inst', lean: 0.18 })
-  }
+  if (o.rider) riderFigure(k, 'scooter')
   const wheel = wheelParts(r, 0.13, 'scooter', 'alloy')
   return {
     parts: k.build(),
@@ -482,9 +501,9 @@ export function scooterModel(o: { paint: string; worn?: boolean; helmet?: boolea
 }
 
 /** Classic cruiser motorcycle: round headlamp, teardrop tank, chrome exhaust, wire wheels. */
-export function bikeModel(): Model {
+export function bikeModel(o: { paint?: string; rider?: boolean } = {}): Model {
   const k = new Kit()
-  const paint = paintKey('#5a0d14', { metal: 0.35, rough: 0.22 })
+  const paint = o.paint ?? paintKey('#5a0d14', { metal: 0.35, rough: 0.22 })
   const r = 0.34
   const zf = 0.78
   const zr = -0.68
@@ -565,6 +584,7 @@ export function bikeModel(): Model {
   // centre stand
   k.rod('vcMetal', [0.1, 0.28, -0.12], [0.12, 0.02, -0.2], 0.014, '#1d1d1e')
   k.rod('vcMetal', [-0.1, 0.28, -0.12], [-0.12, 0.02, -0.2], 0.014, '#1d1d1e')
+  if (o.rider) riderFigure(k, 'bike')
   const wheel = wheelParts(r, 0.11, 'spoke', 'chrome')
   return {
     parts: k.build(),
@@ -581,7 +601,7 @@ export function bikeModel(): Model {
 /* ------------------------------------------------------------------ */
 
 /** Bengaluru auto: same look as Props.tsx AutoRickshaw, authored in its +x frame and turned to face +z. */
-export function autoModel(): Model {
+export function autoModel(o: { driver?: boolean } = {}): Model {
   const k = new Kit()
   k.push([0, 0, 0], [0, -Math.PI / 2, 0])
   const rb = (w: number, h: number, d: number, rad: number) => new RoundedBoxGeometry(w, h, d, 2, rad)
@@ -596,22 +616,23 @@ export function autoModel(): Model {
   for (const [px, pz] of [[0.82, 0.6], [0.82, -0.6], [-1.25, 0.62], [-1.25, -0.62]]) k.cyl('vc', 0.035, 0.035, 1.1, [px, 1.62, pz], '#1b1820', undefined, 6)
   k.add('vcGloss', rb(2.3, 0.2, 1.46, 0.09), [-0.2, 2.2, 0], undefined, undefined, '#f5c518')
   k.box('vc', [0.06, 0.95, 1.36], [-1.3, 1.7, 0], '#1b1820')
-  // driver in khaki, handlebar
+  // handlebar, driver's bench
   k.rod('vcMetal', [0.62, 1.32, 0.3], [0.62, 1.32, -0.3], 0.02, '#202020')
+  k.box('vc', [0.42, 0.1, 0.5], [0.32, 1.0, 0], '#2b2420')
   k.pop()
-  seatedFigure(k, { hip: [0, 1.12, 0.3], grip: [0.3, 1.32, 0.62], foot: [0.12, 0.98, 0.75], shirtKey: 'vc', shirtColor: '#b39a63', pants: '#4a4234', lean: 0.1 })
+  if (o.driver ?? true) riderFigure(k, 'auto')
   const wheel = wheelParts(0.32, 0.2, 'steel', 'alloy')
   return {
     parts: k.build(),
     wheel,
     wheels: [{ pos: [0, 0.32, 1.08] }, { pos: [0.7, 0.32, -0.8] }, { pos: [-0.7, 0.32, -0.8] }],
     wheelR: 0.32,
-    plates: [],
+    plates: [{ pos: [0, 0.6, -1.39], rot: [0, Math.PI, 0], w: 0.3 }],
     length: 2.8,
   }
 }
 
-/** Green-and-cream city bus. Door on the left (+x) since India drives on the left. */
+/** Green-and-cream city bus (fictional city livery). Door on the left (+x) since India drives on the left. */
 export function busModel(): Model {
   const k = new Kit()
   const L = 10.4
@@ -643,11 +664,17 @@ export function busModel(): Model {
     k.box('vc', [0.035, 0.05, 0.95], [W / 2 + 0.012, 1.55, z], '#2a2a2a')
     k.box('vc', [0.035, 2.2, 0.03], [W / 2 + 0.012, 1.55, z], '#2a2a2a')
   }
-  // windscreen, destination board, lamps, bumpers
+  // windscreen, destination boards (amber LED text), lamps, bumpers
   k.box('glass', [2.2, 1.4, 0.03], [0, 2.05, 5.21], undefined, [-0.04, 0, 0])
   k.box('vc', [2.0, 0.34, 0.05], [0, 2.9, 5.17], '#0b0b0b')
   k.box('vc', [1.8, 0.3, 0.05], [0.62, 2.9, -5.18], '#0b0b0b')
   k.box('vc', [0.05, 0.28, 1.6], [W / 2 + 0.02, 2.82, 3.6], '#0b0b0b')
+  k.add('busBoard', uvRows(new THREE.PlaneGeometry(1.9, 0.28), 0.5, 1), [0, 2.9, 5.2])
+  k.add('busBoard', uvRows(new THREE.PlaneGeometry(1.52, 0.24), 0.5, 1), [W / 2 + 0.05, 2.82, 3.6], [0, Math.PI / 2, 0])
+  k.add('busBoard', uvRows(new THREE.PlaneGeometry(1.7, 0.26), 0, 0.5), [0.62, 2.9, -5.21], [0, Math.PI, 0])
+  // the driver's cockpit (seen through the windscreen and from the cockpit camera)
+  k.box('vc', [W - 0.2, 0.5, 0.6], [0, 1.25, 4.85], '#1d1f22')
+  k.add('vc', new THREE.TorusGeometry(0.24, 0.025, 6, 20), [-0.72, 1.62, 4.6], [-1.0, 0, 0], undefined, '#0d0d0e')
   for (const sx of [-1, 1]) {
     k.cyl('glow', 0.11, 0.11, 0.04, [sx * 0.92, 0.82, 5.21], HEAD, [Math.PI / 2, 0, 0], 12)
     k.cyl('glow', 0.07, 0.07, 0.04, [sx * 0.65, 0.82, 5.21], '#ffe3a6', [Math.PI / 2, 0, 0], 10)
@@ -670,4 +697,322 @@ export function busModel(): Model {
     plates: [],
     length: L,
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Printed textures: bus destination boards, truck art                 */
+/* ------------------------------------------------------------------ */
+
+/** Amber LED destination text on black. Top half: route + destination (front, side). Bottom half: route (rear). */
+function busBoardTex() {
+  return tex('busBoard', () => {
+    const t = canvasTex(512, 128, (c) => {
+      c.fillStyle = '#050505'
+      c.fillRect(0, 0, 512, 128)
+      c.fillStyle = '#ffb13b'
+      c.textBaseline = 'middle'
+      c.textAlign = 'center'
+      c.font = 'bold 40px "JetBrains Mono", monospace'
+      c.fillText('201  KORAMANGALA', 256, 33)
+      c.font = 'bold 46px "JetBrains Mono", monospace'
+      c.fillText('201', 256, 96)
+      // LED dot grid
+      c.fillStyle = 'rgba(0,0,0,0.55)'
+      for (let x = 0; x < 512; x += 4) c.fillRect(x, 0, 1, 128)
+      for (let y = 0; y < 128; y += 4) c.fillRect(0, y, 512, 1)
+    }, 41)
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping
+    return t
+  })
+}
+
+/** Hand-painted truck body side: bands of triangles, flower panels, dots. */
+function truckSideTex() {
+  return tex('truckSide', () =>
+    canvasTex(512, 192, (c, r) => {
+      const W = 512
+      const H = 192
+      c.fillStyle = '#1f5fb0'
+      c.fillRect(0, 0, W, H)
+      // top band: red with yellow sawtooth
+      c.fillStyle = '#c4161c'
+      c.fillRect(0, 0, W, 30)
+      c.fillStyle = '#ffcf26'
+      for (let x = 0; x < W; x += 16) {
+        c.beginPath()
+        c.moveTo(x, 30)
+        c.lineTo(x + 8, 14)
+        c.lineTo(x + 16, 30)
+        c.fill()
+      }
+      // panels
+      const cols = ['#11865a', '#f08a1c', '#1f5fb0', '#b3176e']
+      const n = 6
+      const pw = W / n
+      for (let i = 0; i < n; i++) {
+        const x = i * pw
+        c.fillStyle = cols[i % cols.length]
+        c.fillRect(x + 4, 36, pw - 8, 112)
+        c.strokeStyle = '#fff4d6'
+        c.lineWidth = 3
+        c.strokeRect(x + 9, 41, pw - 18, 102)
+        // a flower: petals round a centre
+        const cx = x + pw / 2
+        const cy = 92
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2 + r() * 0.1
+          c.fillStyle = k % 2 ? '#ffe066' : '#ffffff'
+          c.beginPath()
+          c.ellipse(cx + Math.cos(a) * 15, cy + Math.sin(a) * 15, 11, 6, a, 0, Math.PI * 2)
+          c.fill()
+        }
+        c.fillStyle = '#c4161c'
+        c.beginPath()
+        c.arc(cx, cy, 8, 0, Math.PI * 2)
+        c.fill()
+        // corner leaves
+        c.fillStyle = 'rgba(255,255,255,0.75)'
+        for (const [lx, ly] of [[x + 18, 52], [x + pw - 18, 52], [x + 18, 132], [x + pw - 18, 132]]) {
+          c.beginPath()
+          c.ellipse(lx, ly, 6, 3, Math.PI / 4, 0, Math.PI * 2)
+          c.fill()
+        }
+      }
+      // bottom band: dark green with white dots
+      c.fillStyle = '#0f3d2a'
+      c.fillRect(0, 152, W, 40)
+      c.fillStyle = '#ffffff'
+      for (let x = 8; x < W; x += 16) {
+        c.beginPath()
+        c.arc(x, 166, 3.2, 0, Math.PI * 2)
+        c.fill()
+      }
+      c.fillStyle = '#ffcf26'
+      c.fillRect(0, 178, W, 6)
+      // weathering
+      c.globalAlpha = 0.08
+      for (let i = 0; i < 900; i++) {
+        c.fillStyle = r() < 0.5 ? '#000' : '#fff'
+        c.fillRect(r() * W, r() * H, 2, 2)
+      }
+      c.globalAlpha = 1
+    }, 43),
+  )
+}
+
+/** The tailboard: HORN OK PLEASE, of course. */
+function truckBackTex() {
+  return tex('truckBack', () =>
+    canvasTex(256, 256, (c, r) => {
+      c.fillStyle = '#ffcf26'
+      c.fillRect(0, 0, 256, 256)
+      // border of red triangles
+      c.fillStyle = '#c4161c'
+      for (let x = 0; x < 256; x += 16) {
+        c.beginPath()
+        c.moveTo(x, 0)
+        c.lineTo(x + 8, 12)
+        c.lineTo(x + 16, 0)
+        c.fill()
+        c.beginPath()
+        c.moveTo(x, 256)
+        c.lineTo(x + 8, 244)
+        c.lineTo(x + 16, 256)
+        c.fill()
+      }
+      // lotus at the top
+      c.fillStyle = '#e0457b'
+      for (let k = -2; k <= 2; k++) {
+        c.beginPath()
+        c.ellipse(128 + k * 13, 46 + Math.abs(k) * 4, 8, 20, k * 0.35, 0, Math.PI * 2)
+        c.fill()
+      }
+      c.fillStyle = '#11865a'
+      c.fillRect(88, 66, 80, 5)
+      c.textAlign = 'center'
+      c.textBaseline = 'middle'
+      c.fillStyle = '#1b1530'
+      c.font = '900 46px "Fraunces", Georgia, serif'
+      c.fillText('HORN', 128, 104)
+      c.fillStyle = '#c4161c'
+      c.font = '900 40px "Fraunces", Georgia, serif'
+      c.fillText('OK', 128, 146)
+      c.fillStyle = '#1b1530'
+      c.font = '900 40px "Fraunces", Georgia, serif'
+      c.fillText('PLEASE', 128, 186)
+      c.fillStyle = '#1f5fb0'
+      c.font = 'bold 15px "Inter", sans-serif'
+      c.fillText('USE DIPPER AT NIGHT', 128, 222)
+      c.globalAlpha = 0.07
+      for (let i = 0; i < 600; i++) {
+        c.fillStyle = r() < 0.5 ? '#000' : '#fff'
+        c.fillRect(r() * 256, r() * 256, 2, 2)
+      }
+      c.globalAlpha = 1
+    }, 47),
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* Goods truck                                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A classic Indian goods truck: blunt cab with a painted crown over the roof, high hand-painted body sides,
+ * HORN OK PLEASE on the tailboard, twin rear wheels, mudflaps, tassels. Right-hand drive (driver at x < 0).
+ * Cab paint defaults to the instance-tinted traffic paint.
+ */
+export function truckModel(o: { paint?: string; load?: boolean } = {}): Model {
+  const k = new Kit()
+  const paint = o.paint ?? 'paintInst'
+  const r = 0.5
+  const zf = 2.6
+  const zr = -1.85
+  const CHASSIS = '#17181a'
+  const RED = '#c4161c'
+  const YEL = '#ffcf26'
+  // --- chassis rails, cross members, fuel tank, battery box, spare wheel
+  for (const sx of [-1, 1]) k.box('vc', [0.14, 0.24, 7.1], [sx * 0.46, 0.78, -0.15], CHASSIS)
+  for (const z of [3.2, 1.6, -0.2, -2.0, -3.4]) k.box('vc', [0.92, 0.14, 0.12], [0, 0.78, z], CHASSIS)
+  k.add('vcMetal', new RoundedBoxGeometry(0.42, 0.46, 1.0, 2, 0.08), [0.86, 0.82, 1.0], undefined, undefined, '#a8adb2')
+  k.box('vc', [0.36, 0.3, 0.5], [-0.88, 0.82, 1.0], '#202226')
+  k.cyl('vc', 0.42, 0.42, 0.24, [0, 0.62, -3.0], '#161616', [0, 0, Math.PI / 2], 14)
+  // side under-run guards (yellow/black)
+  for (const sx of [-1, 1]) {
+    for (let i = 0; i < 5; i++) k.box('vcGloss', [0.03, 0.1, 0.42], [sx * 1.12, 0.72, 1.45 - i * 0.48 - 0.24], i % 2 ? '#141414' : YEL)
+  }
+  // --- cab (blunt nose, raked windscreen), painted
+  const cab: P2[] = [[3.78, 0.95], [3.8, 1.6], [3.66, 1.82], [3.44, 2.72], [3.3, 2.86], [2.02, 2.9], [1.96, 2.7], [1.95, 0.95]]
+  k.add(paint, extrudeSide(cab, 2.2, { bevel: 0.08, seg: 2, crease: 0.55 }))
+  // front: grille with slats, round twin headlamps, indicators, bumper with hazard stripes
+  k.box('vc', [1.3, 0.5, 0.06], [0, 1.32, 3.8], '#0c0c0d')
+  for (let i = 0; i < 5; i++) k.box('chrome', [1.26, 0.03, 0.03], [0, 1.14 + i * 0.09, 3.83])
+  for (const sx of [-1, 1]) {
+    for (const x of [0.8, 0.98]) {
+      k.cyl('chrome', 0.1, 0.1, 0.05, [sx * x, 1.33, 3.79], undefined, [Math.PI / 2, 0, 0], 14)
+      k.cyl('glow', 0.08, 0.08, 0.02, [sx * x, 1.33, 3.82], HEAD, [Math.PI / 2, 0, 0], 14)
+    }
+    k.box('glow', [0.14, 0.07, 0.03], [sx * 0.88, 1.55, 3.79], AMBER)
+    // mirror arms and long mirrors
+    k.rod('vcMetal', [sx * 1.08, 2.5, 3.3], [sx * 1.42, 2.55, 3.45], 0.025, '#202020')
+    k.rod('vcMetal', [sx * 1.08, 1.95, 3.3], [sx * 1.42, 2.05, 3.45], 0.025, '#202020')
+    k.box('vc', [0.08, 0.55, 0.2], [sx * 1.44, 2.28, 3.46], '#151515')
+    k.box('glass', [0.01, 0.5, 0.16], [sx * 1.44, 2.28, 3.35])
+    // door: window, shut lines, handle, step
+    k.box('glass', [0.02, 0.62, 0.9], [sx * 1.105, 2.3, 2.78])
+    k.box('vc', [0.01, 1.75, 0.01], [sx * 1.103, 1.85, 3.3], '#101010')
+    k.box('vc', [0.01, 1.75, 0.01], [sx * 1.103, 1.85, 2.15], '#101010')
+    k.box('chrome', [0.03, 0.04, 0.16], [sx * 1.115, 1.78, 2.4])
+    k.box('vcMetal', [0.3, 0.05, 0.42], [sx * 1.05, 0.95, 2.75], '#3a3c40')
+    // front mudguards over the steer wheels
+    k.add('vc', new THREE.CylinderGeometry(r + 0.08, r + 0.08, 0.34, 14, 1, true, Math.PI * 0.05, Math.PI * 0.9), [sx * 0.98, r, zf], [0, 0, Math.PI / 2], undefined, '#141414')
+  }
+  // windscreen (two panes, centre pillar) + sun visor
+  for (const sx of [-1, 1]) k.box('glass', [0.98, 0.82, 0.03], [sx * 0.52, 2.27, 3.56], undefined, [-0.24, 0, 0])
+  k.box(paint, [0.07, 0.86, 0.06], [0, 2.27, 3.57], undefined, [-0.24, 0, 0])
+  k.box('vcGloss', [2.24, 0.12, 0.34], [0, 2.86, 3.42], '#1d1d1f')
+  k.box('vcGloss', [2.36, 0.3, 0.3], [0, 0.86, 3.88], RED)
+  for (let i = 0; i < 10; i++) k.box('vcGloss', [0.1, 0.3, 0.02], [-1.08 + i * 0.24, 0.86, 4.04], i % 2 ? '#141414' : YEL, [0, 0, 0.6])
+  k.box('vc', [0.5, 0.12, 0.02], [0, 1.0, 4.04], '#f4f4f0') // plate
+  // cab interior (for the cockpit camera): dash + big steering wheel on the right
+  k.box('vc', [2.0, 0.36, 0.4], [0, 1.85, 3.35], '#1a1b1e')
+  k.add('vc', new THREE.TorusGeometry(0.22, 0.025, 6, 18), [-0.55, 2.02, 3.12], [-0.9, 0, 0], undefined, '#0d0d0e')
+  // the crown: a painted box riding over the cab roof, part of the load body
+  k.box('vcGloss', [2.36, 0.62, 1.55], [0, 3.22, 2.62], YEL)
+  k.add('truckSide', new THREE.PlaneGeometry(2.3, 0.56), [0, 3.22, 3.405])
+  k.box('vcGloss', [2.4, 0.06, 1.6], [0, 3.55, 2.62], RED)
+  // tassels hanging off the crown and bumper
+  const TAS = ['#c4161c', '#ffcf26', '#11865a', '#1f5fb0', '#f08a1c', '#b3176e']
+  for (let i = 0; i < 12; i++) k.box('vcSoft', [0.05, 0.22, 0.02], [-1.1 + i * 0.2, 2.86, 3.42], TAS[i % TAS.length], [0, 0, (i % 3) * 0.08 - 0.08])
+  // --- load body: floor, high painted sides, headboard, tailboard
+  const z0 = -3.8
+  const z1 = 1.82
+  const bl = z1 - z0
+  const bz = (z0 + z1) / 2
+  k.box('vc', [2.42, 0.16, bl], [0, 1.18, bz], '#3b2a1e')
+  for (const sx of [-1, 1]) {
+    k.box('vcGloss', [0.08, 1.95, bl], [sx * 1.17, 2.2, bz], '#20406f')
+    k.add('truckSide', new THREE.PlaneGeometry(bl - 0.1, 1.84), [sx * 1.215, 2.22, bz], [0, sx * Math.PI / 2, 0])
+    // top rail and posts
+    k.box('vcGloss', [0.12, 0.08, bl + 0.04], [sx * 1.18, 3.2, bz], RED)
+    for (let i = 0; i <= 4; i++) k.box('vcGloss', [0.03, 1.95, 0.06], [sx * 1.225, 2.2, z0 + 0.06 + (i * (bl - 0.12)) / 4], YEL)
+  }
+  k.box('vcGloss', [2.42, 1.95, 0.08], [0, 2.2, z1 - 0.04], '#20406f')
+  // tailboard with HORN OK PLEASE, hinges, lamps and a reflective checker strip
+  k.box('vcGloss', [2.42, 1.95, 0.08], [0, 2.2, z0 + 0.04], '#20406f')
+  k.add('truckBack', new THREE.PlaneGeometry(1.9, 1.62), [0, 2.24, z0 - 0.005], [0, Math.PI, 0])
+  for (const sx of [-1, 1]) {
+    k.box('vcGloss', [0.24, 1.95, 0.02], [sx * 1.08, 2.2, z0 - 0.006], RED)
+    k.box('glow', [0.16, 0.1, 0.03], [sx * 0.95, 0.92, z0 - 0.03], TAIL)
+    k.box('glow', [0.1, 0.08, 0.03], [sx * 0.72, 0.92, z0 - 0.03], AMBER)
+    // mudflaps behind the rear wheels
+    k.box('vc', [0.5, 0.55, 0.02], [sx * 0.85, 0.42, zr - 0.72], '#121212')
+    k.box('vcGloss', [0.4, 0.05, 0.022], [sx * 0.85, 0.55, zr - 0.72], '#d9d9d9')
+    // rear mudguards
+    k.box('vc', [0.62, 0.05, 1.2], [sx * 0.85, 1.06, zr], '#141414')
+  }
+  for (let i = 0; i < 12; i++) k.box('vcGloss', [0.18, 0.1, 0.02], [-0.99 + i * 0.18, 0.78, z0 - 0.03], i % 2 ? '#e8e8e8' : RED)
+  k.box('vc', [2.3, 0.12, 0.14], [0, 0.72, z0 + 0.05], CHASSIS)
+  k.box('vc', [0.5, 0.12, 0.02], [0, 1.28, z0 - 0.01], '#f2c230') // plate (yellow: commercial)
+  if (o.load ?? true) {
+    // a load of sacks and crates peeking over the sides
+    const SACK = ['#d8c8a4', '#cdb98d', '#e2d4b4']
+    for (let i = 0; i < 8; i++) {
+      const x = ((i % 2) - 0.5) * 1.1
+      const z = z0 + 0.9 + Math.floor(i / 2) * 1.2
+      k.sphere('vcSoft', 0.5, [x, 1.65 + (i % 3) * 0.05, z], SACK[i % 3], [1.05, 0.6, 1.25], 10)
+    }
+    k.box('vc', [0.9, 0.7, 0.9], [0.35, 2.35, z0 + 1.6], '#a07446', [0, 0.2, 0])
+    k.box('vc', [0.8, 0.6, 0.8], [-0.4, 2.3, z0 + 3.4], '#b2834f', [0, -0.15, 0])
+  }
+  const wheel = wheelParts(r, 0.28, 'steel', 'vcGloss')
+  return {
+    parts: k.build(),
+    wheel,
+    wheels: [
+      { pos: [0.98, r, zf] },
+      { pos: [-0.98, r, zf] },
+      { pos: [0.98, r, zr] },
+      { pos: [-0.98, r, zr] },
+      { pos: [0.69, r, zr] },
+      { pos: [-0.69, r, zr] },
+    ],
+    wheelR: r,
+    plates: [
+      { pos: [0, 1.0, 4.052], rot: [0, 0, 0], w: 0.46 },
+      { pos: [0, 1.28, z0 - 0.025], rot: [0, Math.PI, 0], w: 0.46 },
+    ],
+    length: 7.6,
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Riders and drivers (traffic draws them as separate instances)       */
+/* ------------------------------------------------------------------ */
+
+export type RiderKind = 'scooter' | 'bike' | 'auto' | 'car'
+
+/** Add a seated rider / driver for a vehicle type into a Kit (vehicle-local; 'car' is at the origin, scale 0.8). */
+function riderFigure(k: Kit, kind: RiderKind) {
+  if (kind === 'scooter') seatedFigure(k, { hip: [0, 0.9, -0.36], grip: [0.37, 1.08, 0.42], foot: [0.12, 0.34, 0.18], shirtKey: 'shirt', helmet: 'inst', lean: 0.18 })
+  else if (kind === 'bike') seatedFigure(k, { hip: [0, 1.02, -0.24], grip: [0.38, 1.22, 0.43], foot: [0.22, 0.42, 0.24], shirtKey: 'shirt', helmet: 'inst', lean: 0.32 })
+  else if (kind === 'auto')
+    seatedFigure(k, { hip: [0, 1.12, 0.3], grip: [0.3, 1.32, 0.62], foot: [0.12, 0.98, 0.75], shirtKey: 'vc', shirtColor: '#b39a63', pants: '#4a4234', lean: 0.1 })
+  else {
+    k.push([0, 0, 0], [0, 0, 0], [0.8, 0.8, 0.8])
+    seatedFigure(k, { hip: [0, 0, 0], grip: [0.18, 0.5, 0.72], foot: [0.12, -0.45, 1.05], shirtKey: 'shirt', lean: -0.15 })
+    k.pop()
+  }
+}
+
+const riderCache: Partial<Record<RiderKind, Parts>> = {}
+/** Seated people for traffic, built once: shirts ('shirt') and helmets ('helmet') take per-instance tints. */
+export function riderParts(kind: RiderKind): Parts {
+  let p = riderCache[kind]
+  if (!p) {
+    const k = new Kit()
+    riderFigure(k, kind)
+    p = riderCache[kind] = k.build()
+  }
+  return p
 }

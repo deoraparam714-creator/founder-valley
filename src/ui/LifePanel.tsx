@@ -111,7 +111,8 @@ export function GraphicsToggle() {
       className="glass pointer-events-auto flex min-h-9 items-center gap-1.5 rounded-full px-3 py-1.5 font-mono text-[10px] font-bold tracking-[0.15em] text-cream/85 hover:bg-cream/15"
       title="Graphics quality"
     >
-      GFX {quality === 'high' ? 'HIGH' : 'LOW'}
+      GFX<span className="compact:hidden">{quality === 'high' ? ' HIGH' : ' LOW'}</span>
+      <span className="hidden compact:inline">{quality === 'high' ? 'HI' : 'LO'}</span>
     </button>
   )
 }

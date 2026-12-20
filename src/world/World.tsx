@@ -1,6 +1,11 @@
 import { useGame } from '../game/store'
 import { Atmosphere } from './Atmosphere'
 import { Buildings } from './Buildings'
+import { City } from './city/City'
+import { Ghosts } from './Ghosts'
+import { InteractTracker } from './InteractTracker'
+import { CameraProbe } from './camProbe'
+import { Waypoint } from './Waypoint'
 import { CameraRig } from './CameraRig'
 import { HomeInterior } from './HomeInterior'
 import { HomePlot } from './HomePlot'
@@ -20,6 +25,7 @@ export function World() {
     <>
       <Atmosphere />
       <Skyline />
+      <City />
       <Street />
       <Buildings />
       <Props />
@@ -27,7 +33,11 @@ export function World() {
       <Traffic />
       <HomePlot />
       <NPCs />
+      <Ghosts />
       <Player />
+      <InteractTracker />
+      <Waypoint />
+      <CameraProbe />
       <CameraRig />
     </>
   )
