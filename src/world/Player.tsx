@@ -11,7 +11,7 @@ import { create } from 'zustand'
 import { wellbeing } from '../game/life'
 import { useGame } from '../game/store'
 import type { VenueId } from '../game/types'
-import { MASK, resolveCircle, setGroup } from './city/collide'
+import { MASK, resolveCircle } from './city/collide'
 import { bump, honk, setEngine } from './drive/audio'
 import { currentVehicle, exitVehicle, fleetById, OWN, resetFleet, syncPlayerToVehicle, tickFleet, useDrive } from './drive/fleet'
 import { driveInput, touchDrive } from './drive/input'
@@ -19,7 +19,7 @@ import { stepVehicle } from './drive/physics'
 import { SPECS } from './drive/specs'
 import { collideTraffic, playerBody } from './drive/traffic'
 import { FounderModel, type FounderMotion } from './FounderModel'
-import { DOORS, HOME_DOOR, OBSTACLES, SPAWN } from './layout'
+import { DOORS, HOME_DOOR, SPAWN } from './layout'
 import { player, resetPlayer, stick } from './playerState'
 import { camState, usePOV } from './pov'
 import { Vehicle, type VehicleMotion } from './Vehicles'
@@ -36,23 +36,10 @@ const WALK = 5.2
 const RUN = 8.4
 const TURN = 2.3 // rad/s, first-person turning
 const BODY_R = 0.35
-const NPC_SPOTS = [
-  { x: -12.2, z: -2.6 },
-  { x: 3.6, z: -1.6 },
-  { x: 12.6, z: -2.2 },
-]
 /** Every door the player can walk into: the three venues and home. */
 const ALL_DOORS: { venue: VenueId | 'home'; x: number; z: number }[] = [...DOORS, { venue: 'home', ...HOME_DOOR }]
 
-// The original street's lamps, trees, stalls and parked autos, and the three people chatting on the pavement.
-setGroup(
-  'layout:obstacles',
-  OBSTACLES.map((o) => ({ t: 'circle' as const, x: o.x, z: o.z, r: o.r, mask: MASK.both })),
-)
-setGroup(
-  'layout:npcs',
-  NPC_SPOTS.map((n) => ({ t: 'circle' as const, x: n.x, z: n.z, r: 0.55, mask: MASK.walk })),
-)
+// The original street's props and people are registered as collide groups by Props.tsx and NPCs.tsx.
 
 function angleLerp(a: number, b: number, t: number) {
   let d = b - a

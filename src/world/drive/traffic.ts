@@ -19,6 +19,7 @@ import {
   type Lane,
   type Road,
 } from '../city/plan'
+import { PED_BLOCKERS } from '../city/peds'
 import { player } from '../playerState'
 import { honk } from './audio'
 import { SPECS } from './specs'
@@ -627,6 +628,21 @@ export function stepTraffic(dt: number, now: number, camX: number, camZ: number,
       }
     }
     for (const o of trafficObstacles) {
+      const rx = o.x - c.x
+      const rz = o.z - c.z
+      if (rx * rx + rz * rz > 900) continue
+      const ahead = rx * fx + rz * fz
+      if (ahead <= 0) continue
+      const lat = Math.abs(rx * fz - rz * fx)
+      if (lat > c.halfW + o.r) continue
+      const g = ahead - c.len / 2 - o.r
+      if (g < gap) {
+        gap = g
+        leadV = 0
+      }
+    }
+    // people already on the carriageway (zebras, mid-block crossings): stop for them too
+    for (const o of PED_BLOCKERS) {
       const rx = o.x - c.x
       const rz = o.z - c.z
       if (rx * rx + rz * rz > 900) continue

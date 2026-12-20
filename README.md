@@ -259,6 +259,8 @@ Accounts, saving, character customization beyond origin + name, inventory, music
 - **Not photoreal.** The world now uses physically based materials, procedural textures, shadows, fog, bloom and tone mapping, and models with real proportions instead of blocks. It is still a browser game with no downloaded 3D assets: it will not look like a big-studio console game. Getting closer needs scanned or artist-made models and textures, which is a content budget, not a code change.
 - **The night street is dusky rather than dark**, so it stays readable.
 - **Traffic waits rather than overtakes.** A car stuck behind a parked vehicle or a player standing in the lane waits and honks; it does not drive around. Cars can also squeeze into gaps between buildings.
+- **The home street is the heaviest view.** It draws about 470 batches on HIGH and 240–300 on LOW (the rest of the city 50–130), mostly the original street's detailed props and the traffic. Phones and tablets start on LOW, and resolution drops automatically, then graphics switch to LOW, if the frame rate keeps sinking. Merging the original street's meshes and instancing traffic would be the next performance step.
+- **Pedestrians are simple figures.** They walk the sidewalks, wait for the signal and step aside for vehicles, but they can clip through bus shelters and lamp posts, and they don't dodge you on foot.
 - **Cameras can sit close to walls in tight spots.** The view pulls in when a building is in the way.
 - **Bundle is ~1.8 MB (~545 KB gzipped)** (three.js, drei, post-processing), not code-split.
 - **Sound is minimal:** narration, plus horn, engine hum and bumps while driving. No music.
